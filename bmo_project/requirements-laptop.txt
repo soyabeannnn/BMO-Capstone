@@ -1,0 +1,15 @@
+# Laptop testing (Phase 2, BMO_HW=laptop). Loose pins: any recent Python works.
+# No TFLite runtime wheel on Windows/new Pythons? Install `tensorflow` (or ai-edge-litert
+# where available) only if you want real emotion labels on the laptop; without one BMO
+# still runs and just reports face presence + neutral.
+numpy
+scipy
+opencv-python
+sounddevice
+pygame-ce        # or pygame; pygame-ce has wheels for the newest Python versions
+anthropic
+google-cloud-speech
+gTTS
+python-dotenv
+psutil
+pytest

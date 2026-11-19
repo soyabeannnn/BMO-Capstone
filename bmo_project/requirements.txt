@@ -1,0 +1,23 @@
+# Raspberry Pi 5 (Bookworm, Python 3.11, aarch64).
+# Create the venv WITH system site packages so apt's picamera2/libcamera/gpiozero/lgpio are visible:
+#   sudo apt install python3-picamera2 python3-gpiozero python3-lgpio ffmpeg libportaudio2 sox
+#   python3 -m venv --system-site-packages .venv && . .venv/bin/activate
+#   pip install -r requirements.txt
+# aarch64 / cp311 wheels verified on PyPI for every pinned package below (2026-11-19).
+# gpiozero + picamera2 come from apt - do not pip install them.
+
+numpy==1.26.4                 # mediapipe 0.10.18 needs numpy < 2
+scipy==1.13.1
+opencv-contrib-python==4.10.0.84   # the flavour mediapipe depends on (don't also install opencv-python)
+mediapipe==0.10.18            # still ships the face_detection "solutions" API
+tflite-runtime==2.14.0        # FER inference (alt: ai-edge-litert==1.2.0 - also supported by the code)
+openwakeword==0.6.0
+onnxruntime==1.20.1
+sounddevice==0.5.1
+pygame==2.6.1
+anthropic>=0.106
+google-cloud-speech>=2.27
+gTTS>=2.5.4
+python-dotenv>=1.0
+psutil>=5.9
+pytest>=8

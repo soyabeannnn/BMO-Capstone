@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=BMO
+Comment=Your desk companion
+Exec=__BMO_DIR__/start_bmo.sh
+Path=__BMO_DIR__
+Icon=__BMO_DIR__/assets/faces/idle.png
+Terminal=false
+Categories=Utility;
+StartupNotify=false

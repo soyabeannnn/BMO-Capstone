@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+logs/
+data/
+cache/
+training/best.keras
+# large datasets
+*.csv.gz
+fer2013*/
+fer2013.csv
