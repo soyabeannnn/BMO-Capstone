@@ -54,6 +54,31 @@ MIRROR_FACE = {
 # --------------------------------------------------------------------------
 # Close button logic (pure, unit-tested)
 # --------------------------------------------------------------------------
+
+class MouthFlap:
+    """Turns BMO's speech loudness into a natural open/close mouth.
+
+    The level arrives every ~20 ms and jumps around, so opening on any loud
+    block made the mouth flicker. Two thresholds (open when clearly loud,
+    close only when clearly quiet) plus a minimum time in each position give
+    a steady flap at roughly syllable speed."""
+
+    OPEN_AT, CLOSE_AT = 0.10, 0.04      # hysteresis on the 0-1 level
+    MIN_OPEN_S, MIN_CLOSED_S = 0.09, 0.07
+
+    def __init__(self):
+        self.open = False
+        self.changed = 0.0
+
+    def update(self, level: float, now: float) -> bool:
+        held = now - self.changed
+        if self.open:
+            if level < self.CLOSE_AT and held >= self.MIN_OPEN_S:
+                self.open, self.changed = False, now
+        elif level > self.OPEN_AT and held >= self.MIN_CLOSED_S:
+            self.open, self.changed = True, now
+        return self.open
+
 class CloseButton:
     """Tap X -> 'Tap X again to close BMO' -> second tap within 3 s closes."""
 
@@ -222,6 +247,7 @@ class Display:
         import pygame as pg
         self.pg = pg
         self.state = state
+        self.mouth = MouthFlap()
         # Only the screen and fonts: pg.init() would also start pygame's mixer,
         # which (through PipeWire on the Pi) takes the voiceHAT's playback side
         # and leaves AudioIO with no speaker. All sound goes through AudioIO.
@@ -428,7 +454,7 @@ class Display:
             return MIRROR_FACE.get(s.emotion, "idle")
         blink = self._blinking(now)
         if s.mode == "talking":
-            if s.mouth_level > 0.08:
+            if self.mouth.update(s.mouth_level, now):
                 return "talk_open_blink" if blink else "talk_open"
             return "idle_blink" if blink else "idle"
         if s.mode == "checkin":

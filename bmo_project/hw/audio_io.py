@@ -2,8 +2,10 @@
 
 Hardware quirks are fixed here in software (project decision):
 - Capture: the INMP441 is on the LEFT channel of a 2 ch / 48 kHz / S32_LE
-  stream. We keep channel 0, apply a gain < 1 (the mic is loud), and resample
-  48 k -> 16 k int16 mono for STT and the wake word.
+  stream. We keep channel 0, apply a gain, resample 48 k -> 16 k int16 mono
+  for STT and the wake word, and run an 80 Hz low-cut that removes the mic's
+  start-up DC drift (which otherwise looked like loud "speech" for ~1.5 s
+  after every time the mic opened, and made BMO deaf to normal voices).
 - Playback: the I2S amp only plays the RIGHT channel, so every sound is mono
   duplicated onto BOTH channels. Never output left-only.
 - Volume is software (sample scaling), not an ALSA mixer.
@@ -82,6 +84,22 @@ def volume_gain(volume_pct: float) -> float:
     """0-100 % -> linear gain. Squared so the steps sound even to the ear."""
     v = max(0.0, min(100.0, float(volume_pct))) / 100.0
     return v * v
+
+
+def boost_quiet_speech(x: np.ndarray, max_boost: float = 8.0,
+                       target_peak: float = 0.6) -> np.ndarray:
+    """Raise a quiet int16 recording so its loudest part reaches target_peak
+    of full scale (never more than max_boost times, never quieter). Speech
+    recognition copes far better with a normal-level voice than a faint one."""
+    if len(x) == 0:
+        return x
+    peak = float(np.max(np.abs(x.astype(np.int32))))
+    if peak <= 0:
+        return x
+    gain = min(max_boost, target_peak * 32767 / peak)
+    if gain <= 1.0:
+        return x
+    return np.clip(np.round(x.astype(np.float64) * gain), -32768, 32767).astype(np.int16)
 
 
 def rms_int16(x: np.ndarray) -> float:
@@ -168,10 +186,12 @@ class Endpointer:
         self.started = False
         self._calib: list = []
         self.threshold = rms_min
+        self.loudest = 0.0   # for the "nothing heard" log line
 
     def feed(self, frame: np.ndarray) -> str:
         self.elapsed += self.frame_s
         level = rms_int16(frame)
+        self.loudest = max(self.loudest, level)
         if not self.started and self.elapsed <= 0.3:
             self._calib.append(level)
             noise = float(np.median(self._calib))
@@ -191,6 +211,28 @@ class Endpointer:
         if self.silence >= self.silence_end_s or self.elapsed >= self.max_s:
             return "done"
         return "speech"
+
+
+class LowCut:
+    """Streaming high-pass filter for 16 kHz int16 audio (state kept between
+    blocks, reset whenever the mic is reopened). ``hz=0`` passes audio through."""
+
+    def __init__(self, hz: float, rate: int):
+        self.sos = None
+        if hz > 0:
+            from scipy.signal import butter
+            self.sos = butter(2, hz, "highpass", fs=rate, output="sos")
+        self.reset()
+
+    def reset(self) -> None:
+        self.zi = None if self.sos is None else np.zeros((self.sos.shape[0], 2))
+
+    def __call__(self, x: np.ndarray) -> np.ndarray:
+        if self.sos is None or len(x) == 0:
+            return x
+        from scipy.signal import sosfilt
+        y, self.zi = sosfilt(self.sos, x.astype(np.float64), zi=self.zi)
+        return np.clip(np.round(y), -32768, 32767).astype(np.int16)
 
 
 # --------------------------------------------------------------------------
@@ -228,6 +270,7 @@ class AudioIO:
         self._in_stream = None
         self._out_stream = None  # speaker opened ahead of time, not playing yet
         self._abort_playback = threading.Event()
+        self._lowcut = LowCut(config.MIC_LOWCUT_HZ, config.STT_SAMPLE_RATE)
         self.in_device = _find_device("input")
         self.out_device = _find_device("output")
         log.info("audio devices: in=%s out=%s", self.in_device, self.out_device)
@@ -241,6 +284,10 @@ class AudioIO:
             device=self.in_device, channels=config.CAPTURE_CHANNELS,
             samplerate=config.HW_SAMPLE_RATE, dtype="int32", blocksize=0)
         self._in_stream.start()
+        self._lowcut.reset()
+        settle = int(config.MIC_SETTLE_S * config.HW_SAMPLE_RATE)
+        if settle:  # the very first samples are the worst of the start-up drift
+            self._in_stream.read(settle)
 
     def close_capture(self) -> None:
         with self._lock:
@@ -260,7 +307,7 @@ class AudioIO:
             block, overflowed = self._in_stream.read(n_samples * ratio)
         if overflowed:
             log.debug("capture overflow")
-        return capture_to_16k(block)
+        return self._lowcut(capture_to_16k(block))
 
     def record_utterance(self, start_timeout_s: float = config.NO_SPEECH_TIMEOUT_S,
                          should_stop: Callable[[], bool] = lambda: False
@@ -275,6 +322,7 @@ class AudioIO:
         ep = Endpointer(start_timeout_s=start_timeout_s)
         preroll: deque = deque(maxlen=10)  # keep ~300 ms before speech starts
         frames: list = []
+        waited: list = []  # debug copy of a failed attempt (SAVE_HEARD_AUDIO)
         last_loud_t = time.perf_counter()
         while True:
             if should_stop() or self.stop_event.is_set():
@@ -285,8 +333,19 @@ class AudioIO:
                 status = ep.feed(frame)
                 if status == "wait":
                     preroll.append(frame)
+                    if config.SAVE_HEARD_AUDIO:
+                        waited.append(frame)
                     continue
                 if status == "timeout":
+                    # logged so "BMO can't hear me" can be diagnosed from the
+                    # log: was the voice below the bar, or was nothing there?
+                    noise = float(np.median(ep._calib)) if ep._calib else 0.0
+                    log.info("no speech heard: bar %.0f, loudest %.0f, room %.0f (RMS)",
+                             ep.threshold, ep.loudest, noise)
+                    if config.SAVE_HEARD_AUDIO and waited:
+                        save_wav(config.LOG_DIR / "heard" /
+                                 time.strftime("nospeech-%Y%m%d-%H%M%S.wav"),
+                                 np.concatenate(waited), config.STT_SAMPLE_RATE)
                     return None, time.perf_counter()
                 if not frames:
                     frames.extend(preroll)
@@ -347,11 +406,16 @@ class AudioIO:
     def stop_playback(self) -> None:
         self._abort_playback.set()
 
-    def _should_stop(self) -> bool:
+    def _should_stop(self, interruptible: bool = False) -> bool:
+        if interruptible:
+            interrupt = getattr(self.state, "speech_interrupt", None)
+            if interrupt is not None and interrupt.is_set():
+                return True  # a game button was pressed: stop talking, act now
         return (self._abort_playback.is_set() or self.state.muted
                 or self.stop_event.is_set())
 
-    def play(self, mono: np.ndarray, rate: int, drive_mouth: bool = False) -> Optional[float]:
+    def play(self, mono: np.ndarray, rate: int, drive_mouth: bool = False,
+             interruptible: bool = False) -> Optional[float]:
         """Play float mono audio on both channels at the current volume.
 
         Returns perf_counter() of the first written block (for latency logs),
@@ -359,13 +423,16 @@ class AudioIO:
         """
         if len(mono) == 0:
             return None
-        return self.play_stream([(mono, rate)], drive_mouth=drive_mouth)
+        return self.play_stream([(mono, rate)], drive_mouth=drive_mouth,
+                                interruptible=interruptible)
 
     def play_stream(self, parts: Iterable[Tuple[np.ndarray, int]],
-                    drive_mouth: bool = False) -> Optional[float]:
+                    drive_mouth: bool = False, interruptible: bool = False) -> Optional[float]:
         """Play (mono, rate) parts back to back on one open stream. ``parts``
         may be a generator that is still making the later parts (BMO speaks its
-        first sentence while the rest is synthesised). Returns like play()."""
+        first sentence while the rest is synthesised). Returns like play().
+        ``interruptible`` lets a game button press (state.speech_interrupt)
+        cut the playback short."""
         if self.state.muted:
             return None
         with self._lock:
@@ -376,15 +443,18 @@ class AudioIO:
             try:
                 with self._take_prepared() or self._open_speaker() as out:
                     for mono, rate in parts:
-                        data = resample(to_float(mono), rate, config.HW_SAMPLE_RATE)
-                        data = data * volume_gain(self.state.volume)
-                        stereo = mono_to_stereo(data).astype(np.float32)
+                        voice = resample(to_float(mono), rate, config.HW_SAMPLE_RATE)
+                        stereo = mono_to_stereo(voice * volume_gain(self.state.volume)
+                                                ).astype(np.float32)
                         for start in range(0, len(stereo), block):
-                            if self._should_stop():
+                            if self._should_stop(interruptible):
                                 return first_t
                             chunk = stereo[start:start + block]
                             if drive_mouth:
-                                level = float(np.sqrt(np.mean(chunk[:, 0] ** 2)))
+                                # measured BEFORE the volume, so the mouth moves
+                                # the same at 20 % as at 100 %
+                                v = voice[start:start + block]
+                                level = float(np.sqrt(np.mean(v ** 2))) if len(v) else 0.0
                                 self.state.set_mouth_level(min(1.0, level * 6.0))
                             out.write(np.ascontiguousarray(chunk))
                             if first_t is None:

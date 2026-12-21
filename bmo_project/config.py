@@ -128,7 +128,14 @@ AUDIO_DEVICE_OVERRIDE = os.getenv("BMO_AUDIO_DEVICE", "")
 HW_SAMPLE_RATE = 48_000          # card native rate (verified)
 CAPTURE_CHANNELS = 2 if IS_PI else 1
 MIC_CHANNEL = 0                   # INMP441 L/R tied to GND -> LEFT channel
-MIC_GAIN = _env_float("BMO_MIC_GAIN", 0.4 if IS_PI else 1.0)  # INMP441 is loud
+# 0.8 on the Pi (was 0.4): measured 2026-12-21, with the low-cut filter the
+# quiet-room floor is only ~25 RMS at this gain, so quieter voices now count
+MIC_GAIN = _env_float("BMO_MIC_GAIN", 0.8 if IS_PI else 1.0)
+# The INMP441 starts with a large DC drift that takes ~1.5 s to settle each time
+# capture opens (26 000 RMS falling to ~100). An 80 Hz low-cut removes it in
+# < 0.1 s and leaves the voice untouched; the first 0.1 s is also dropped.
+MIC_LOWCUT_HZ = _env_float("BMO_MIC_LOWCUT_HZ", 80.0 if IS_PI else 0.0)  # 0 = off
+MIC_SETTLE_S = 0.1 if IS_PI else 0.0
 STT_SAMPLE_RATE = 16_000
 PLAYBACK_CHANNELS = 2             # always duplicate mono to both (amp hears RIGHT only)
 PLAYBACK_BLOCK = 1024             # frames per write; small so mute/stop is quick
@@ -141,7 +148,12 @@ FRAME_MS = 30
 SILENCE_END_S = 1.5               # stop recording after this much silence
 MAX_RECORD_S = 15.0
 NO_SPEECH_TIMEOUT_S = 5.0         # nothing said after the chime
-SPEECH_RMS_MIN = 500.0            # int16 RMS floor treated as speech
+# int16 RMS floor treated as speech. Pi: 80 (~4x the filtered quiet-room floor
+# of ~20). 300 missed normal speech at 40-80 cm on 2026-12-21, so detection
+# now leans on the measured noise floor (SPEECH_NOISE_FACTOR) instead.
+SPEECH_RMS_MIN = _env_float("BMO_SPEECH_RMS_MIN", 80.0 if IS_PI else 500.0)
+# Quiet recordings are boosted (up to this many times) before speech-to-text
+STT_MAX_BOOST = 8.0
 SPEECH_NOISE_FACTOR = 3.0         # or this many times the measured noise floor
 
 # --------------------------------------------------------------------------
@@ -221,6 +233,18 @@ LLM_PRICES_PER_MTOK = {
 STT_ENGINE = os.getenv("BMO_STT_ENGINE", "auto").strip().lower()
 STT_LANGUAGE = os.getenv("BMO_STT_LANGUAGE", "en-US")
 STT_ALT_LANGUAGES = [s for s in os.getenv("BMO_STT_ALT_LANGUAGES", "en-MY,ms-MY").split(",") if s]
+# Words BMO expects to hear; passed to Google STT as hints so short replies
+# ("paper", "yes", "bye BMO") are recognised more reliably.
+STT_HINTS = ["BMO", "hey BMO", "bye BMO", "rock", "paper", "scissors", "yes", "no",
+             "not now", "play again", "let's play a game", "BMO Jump",
+             "how do I look", "breathing", "break", "weather"]
+# 1 = keep the last few recordings in logs/heard/*.wav (stays on the device) so
+# mic problems can be listened to and measured. Off by default for privacy.
+SAVE_HEARD_AUDIO = _env_bool("BMO_SAVE_HEARD_AUDIO", False)
+SAVE_HEARD_KEEP = 10
+
+# Subtitles stay up while BMO speaks, then this long after it finishes
+CAPTION_LINGER_S = 2.0
 STT_TIMEOUT_S = 6.0
 TTS_LANG = "en"
 TTS_TLD = os.getenv("BMO_TTS_TLD", "com")

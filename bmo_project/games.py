@@ -313,10 +313,10 @@ def result_line(user: str, bmo: str) -> str:
     """What BMO says after a round."""
     res = round_result(user, bmo)
     if res == DRAW:
-        return f"We both picked {bmo}! It's a draw."
+        return f"Both {bmo}! A draw."
     if res == WIN:
-        return f"BMO picked {bmo}. {WHY[user]}, you win this round!"
-    return f"BMO picked {bmo}. {WHY[bmo]}, BMO wins this round!"
+        return f"{WHY[user]}, you win!"
+    return f"{WHY[bmo]}, BMO wins!"
 
 
 @dataclass
@@ -357,7 +357,7 @@ class RpsMatch:
     def final_line(self) -> str:
         score = f"{self.user_wins} to {self.bmo_wins}"
         if self.winner == "user":
-            return f"You win the game, {score}! Great job!"
+            return f"You win the game, {score}!"
         if self.winner == "bmo":
-            return f"BMO wins the game, {score}! That was fun. Good game!"
-        return f"It's a tie, {score}! We make a great team."
+            return f"BMO wins the game, {score}! Good game!"
+        return f"It's a tie, {score}!"

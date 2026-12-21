@@ -126,6 +126,9 @@ class StateManager:
         self.voice_events: "queue.Queue[Event]" = queue.Queue()  # for voice thread
         self.game_inputs: "queue.Queue[str]" = queue.Queue()     # button names in a game
         self.game_sounds: "queue.Queue[tuple]" = queue.Queue()   # (name, t) display -> voice
+        # set by every game button / touch: cuts BMO's game line short so the
+        # press acts at once instead of waiting for the sentence to finish
+        self.speech_interrupt = threading.Event()
         self.stop_event = threading.Event()
         self._settings_file = settings_file
         self._load_settings()
@@ -160,7 +163,7 @@ class StateManager:
             elif self.mode == "game":
                 name = GAME_BUTTONS.get(ev.type)
                 if name is not None:
-                    self.game_inputs.put(name)
+                    self.post_game_input(name)
             elif ev.type in VOICE_EVENTS:
                 if ev.type == EventType.PET and not self.register_pet():
                     continue  # rate-limited
@@ -206,6 +209,12 @@ class StateManager:
                 self._s.show_emotion_started = self.clock()
             if mode != "talking":
                 self._s.mouth_level = 0.0
+
+    def hold_caption(self, seconds: float) -> None:
+        """Keep the current caption up for ``seconds`` from now (used when BMO
+        finishes talking, so a subtitle never vanishes mid-sentence)."""
+        with self._lock:
+            self._s.caption_until = self.clock() + seconds
 
     def say_caption(self, text: str, seconds: float = 6.0) -> None:
         with self._lock:
@@ -325,8 +334,10 @@ class StateManager:
         self.poll_game_inputs()
 
     def post_game_input(self, name: str) -> None:
-        """Touch on a game screen (main thread) -> same queue the buttons use."""
+        """A game button or a touch on a game screen. Also interrupts BMO if it
+        is in the middle of a game line."""
         self.game_inputs.put(name)
+        self.speech_interrupt.set()
 
     def post_game_sound(self, name: str) -> None:
         self.game_sounds.put((name, self.clock()))

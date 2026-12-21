@@ -99,9 +99,27 @@ class SpeechToText:
         return "free"
 
     def transcribe(self, audio16k: np.ndarray) -> str:
+        from hw.audio_io import boost_quiet_speech
+        audio16k = boost_quiet_speech(audio16k, config.STT_MAX_BOOST)
+        if config.SAVE_HEARD_AUDIO:
+            self._save_heard(audio16k)
         if self.engine == "free":
             return self._free(audio16k)
         return self._cloud(audio16k)
+
+    @staticmethod
+    def _save_heard(audio16k: np.ndarray) -> None:
+        """Debug aid (BMO_SAVE_HEARD_AUDIO=1): keep the last few recordings
+        on the device so a mic problem can be heard, not guessed at."""
+        try:
+            from hw.audio_io import save_wav
+            folder = config.LOG_DIR / "heard"
+            save_wav(folder / time.strftime("%Y%m%d-%H%M%S.wav"), audio16k,
+                     config.STT_SAMPLE_RATE)
+            for old in sorted(folder.glob("*.wav"), key=lambda p: p.stat().st_mtime)[:-config.SAVE_HEARD_KEEP]:
+                old.unlink()
+        except Exception as exc:
+            log.debug("could not save heard audio: %s", exc)
 
     def _free(self, audio16k: np.ndarray) -> str:
         try:
@@ -131,6 +149,7 @@ class SpeechToText:
                 language_code=config.STT_LANGUAGE,
                 alternative_language_codes=config.STT_ALT_LANGUAGES,
                 enable_automatic_punctuation=True,
+                speech_contexts=[speech.SpeechContext(phrases=config.STT_HINTS)],
             )
             resp = self._client.recognize(
                 config=cfg, audio=speech.RecognitionAudio(content=audio16k.tobytes()),
@@ -303,16 +322,16 @@ EMOTION_LINES = {
     "surprised": "You look surprised! What happened?",
 }
 # Game lines (games.py has the rules; these are what BMO says)
-CHOOSE_GAME = "Ooh, a game! Do you want to play BMO Jump, or rock, paper, scissors?"
-RUNNER_INTRO = ("Let's play BMO Jump! Press red to jump, and press down to duck under "
-                "friends floating by. It gets harder every level. Press green to stop.")
-RPS_INTRO = ("Let's play rock, paper, scissors! First to two wins. Press left for rock, "
-             "up for paper, or right for scissors.")
-RPS_INTRO_VOICE = RPS_INTRO + " You can also just say it!"
+# Game lines are kept short: the player wants to play, not listen. Any game
+# button also cuts a line off mid-sentence (see _game_say).
+CHOOSE_GAME = "Ooh, a game! BMO Jump, or rock, paper, scissors?"
+RUNNER_INTRO = "BMO Jump! Red to jump, down to duck."
+RPS_INTRO = "Best of three! Left rock, up paper, right scissors."
+RPS_INTRO_VOICE = RPS_INTRO + " Or just say it!"
 RPS_SHOOT = "Rock, paper, scissors, shoot!"
-RPS_NO_PICK = "Hmm, BMO didn't see your pick. Let's try again!"
-PLAY_AGAIN = "Press red to play again, or green to stop."
-GAME_BYE = "Thanks for playing with BMO! That was fun."
+RPS_NO_PICK = "Missed that. Again!"
+PLAY_AGAIN = "Red to play again, green to stop."
+GAME_BYE = "Thanks for playing!"
 
 FIXED_PHRASES = [
     GREETING, OFFLINE_LINE, DIDNT_CATCH, BUDGET_LINE, CHAT_PAUSE, GOODBYE, *PET_LINES, *EMOTION_LINES.values(),
@@ -456,14 +475,35 @@ class VoiceAssistant(threading.Thread):
 
     # ----------------------------------------------------------- primitives
     def say(self, text: str, cache: bool = False, mode: Optional[str] = "talking",
-            caption: Optional[str] = None, caption_s: float = 6.0):
+            caption: Optional[str] = None, caption_s: Optional[float] = None,
+            interruptible: bool = False):
         """Speak text. Returns (tts_seconds, t_first_audio) or (None, None).
 
         Uncached text (Claude's replies) is spoken sentence by sentence, so
         tts_seconds is the wait until the first sentence is ready."""
-        self.state.say_caption(caption or text, caption_s)
+        # The subtitle stays up while BMO talks and CAPTION_LINGER_S after it
+        # stops (it used to vanish after a fixed 6 s, halfway through long
+        # replies). ``caption_s`` asks for a longer minimum (helplines, breathing).
+        shown = caption or text
+        start = time.monotonic()
         if self.state.muted or self.stop_event.is_set():
+            # silent: leave it up long enough to read
+            self.state.say_caption(shown, caption_s or reading_time(shown))
             return None, None
+        self.state.say_caption(shown, 600)  # until playback ends (see finally)
+        result: tuple = (None, None)
+        try:
+            result = self._speak(text, cache, mode, interruptible)
+            return result
+        finally:
+            if result[1] is None:  # nothing was heard (offline TTS): let them read it
+                linger = reading_time(shown)
+            else:
+                linger = config.CAPTION_LINGER_S
+            spoken_for = time.monotonic() - start
+            self.state.hold_caption(max(linger, (caption_s or 0) - spoken_for))
+
+    def _speak(self, text: str, cache: bool, mode: Optional[str], interruptible: bool):
         t0 = time.perf_counter()
         try:
             parts = [text] if cache else split_sentences(text)
@@ -476,12 +516,13 @@ class VoiceAssistant(threading.Thread):
         if mode:
             self.state.set_mode(mode)
         if len(parts) == 1:
-            first = self.audio.play(mono, rate, drive_mouth=True)
+            first = self.audio.play(mono, rate, drive_mouth=True, interruptible=interruptible)
         else:
-            first = self._play_while_making((mono, rate), parts[1:])
+            first = self._play_while_making((mono, rate), parts[1:], interruptible)
         return tts_s, first
 
-    def _play_while_making(self, first_part, rest: list) -> Optional[float]:
+    def _play_while_making(self, first_part, rest: list,
+                           interruptible: bool = False) -> Optional[float]:
         """Play the first sentence while a helper thread makes the others."""
         ready: queue.Queue = queue.Queue()
         cancel = threading.Event()
@@ -505,7 +546,8 @@ class VoiceAssistant(threading.Thread):
         maker = threading.Thread(target=make, name="tts-rest", daemon=True)
         maker.start()
         try:
-            return self.audio.play_stream(parts(), drive_mouth=True)
+            return self.audio.play_stream(parts(), drive_mouth=True,
+                                          interruptible=interruptible)
         finally:  # never leave two syntheses running at once
             cancel.set()
             maker.join()
@@ -870,10 +912,16 @@ class VoiceAssistant(threading.Thread):
         """The display thread runs the physics at 30 FPS; this thread only
         plays its sound effects and handles the game-over / play-again step."""
         self._game_voice = False  # buttons only: keeps the mic closed while playing
-        self.say(RUNNER_INTRO, cache=True)
+        # game mode first, so pressing red during the intro starts the run
+        # straight away (and cuts the intro short)
+        self.state.start_game(G.RUNNER, "ready")
+        self._game_say(RUNNER_INTRO)
         plays, top_score = 0, 0
+        first = True
         while not self.stop_event.is_set():
-            self.state.start_game(G.RUNNER, "ready")
+            if not first:
+                self.state.start_game(G.RUNNER, "ready")
+            first = False
             started = time.monotonic()
             while not self.stop_event.is_set():
                 self._play_game_sounds(timeout=0.05)
@@ -891,11 +939,10 @@ class VoiceAssistant(threading.Thread):
             top_score = max(top_score, snap.game_score)
             self._settle_inputs()
             level = G.RunnerGame.level_for(snap.game_score)
-            line = (f"Oh no, BMO bumped into something! You scored {snap.game_score} "
-                    f"and reached level {level}.")
+            line = f"Bonk! You scored {snap.game_score}, level {level}."
             if snap.game_new_best:
                 line += " That's a new high score!"
-            self.say(f"{line} {PLAY_AGAIN}", cache=False, mode=None)
+            self._game_say(f"{line} {PLAY_AGAIN}", cache=False)
             if not self._wait_again():
                 break
         return dict(plays=plays, score=top_score, best=self.state.get("runner_best"))
@@ -918,7 +965,7 @@ class VoiceAssistant(threading.Thread):
     def _play_rps(self) -> dict:
         self._game_voice = not self.state.muted and is_online()
         self.state.start_game(G.RPS, "choose")
-        self.say(RPS_INTRO_VOICE if self._game_voice else RPS_INTRO, cache=True, mode=None)
+        self._game_say(RPS_INTRO_VOICE if self._game_voice else RPS_INTRO)
         plays = user_matches = bmo_matches = rounds = 0
         while not self.stop_event.is_set():
             match, quit = G.RpsMatch(), False
@@ -926,7 +973,7 @@ class VoiceAssistant(threading.Thread):
             misses = 0
             while not match.over and not self.stop_event.is_set():
                 self.state.set(game_phase="choose", rps_user="", rps_bmo="", rps_result="")
-                self.say(RPS_SHOOT, cache=True, mode=None)
+                self._game_say(RPS_SHOOT)
                 pick = self._rps_pick()
                 if pick == "quit":
                     quit = True
@@ -936,7 +983,7 @@ class VoiceAssistant(threading.Thread):
                     if misses >= config.RPS_MAX_MISSES:
                         quit = True  # nobody's playing
                         break
-                    self.say(RPS_NO_PICK, cache=True, mode=None)
+                    self._game_say(RPS_NO_PICK)
                     continue
                 misses = 0
                 bmo = self.rng.choice(G.MOVES)
@@ -945,7 +992,7 @@ class VoiceAssistant(threading.Thread):
                                rps_result=result, rps_user_wins=match.user_wins,
                                rps_bmo_wins=match.bmo_wins)
                 self._sound({G.WIN: "win", G.LOSE: "lose"}.get(result, "point"))
-                self.say(G.result_line(pick, bmo), cache=False, mode=None)
+                self._game_say(G.result_line(pick, bmo), cache=False)
             rounds += match.rounds
             if quit or self.stop_event.is_set():
                 break
@@ -954,7 +1001,7 @@ class VoiceAssistant(threading.Thread):
             bmo_matches += match.winner == "bmo"
             self.state.set(game_phase="over")
             self._settle_inputs()
-            self.say(f"{match.final_line()} {PLAY_AGAIN}", cache=False, mode=None)
+            self._game_say(f"{match.final_line()} {PLAY_AGAIN}", cache=False)
             if not self._wait_again():
                 break
         return dict(plays=plays, score=user_matches, rps_user_wins=user_matches,
@@ -985,6 +1032,17 @@ class VoiceAssistant(threading.Thread):
         return None
 
     # shared ------------------------------------------------------------------
+    def _game_say(self, text: str, cache: bool = True) -> None:
+        """Speak a game line that any game button can cut short.
+
+        If the player has already pressed something, BMO skips the line and
+        lets the press act at once - nobody wants to wait for "rock, paper,
+        scissors, shoot" after they've already picked."""
+        self.state.speech_interrupt.clear()
+        if not self.state.game_inputs.empty():
+            return
+        self.say(text, cache=cache, mode=None, interruptible=True)
+
     def _game_listen(self, timeout: float) -> Tuple[Optional[str], Optional[str]]:
         """Wait for a game button or, when voice is on, a spoken reply -
         whichever comes first. Returns (button_name, None) / (None, text) /
@@ -1042,6 +1100,11 @@ class VoiceAssistant(threading.Thread):
             elif text is None:
                 return False  # timed out
         return False
+
+
+def reading_time(text: str) -> float:
+    """Seconds to leave a silent caption up: ~3 words a second, 3-12 s."""
+    return min(12.0, max(3.0, len(text.split()) / 3.0))
 
 
 def re_second(text: str) -> bool:

@@ -127,3 +127,77 @@ def test_choosing_a_game_offline_defaults_to_the_jump_game(offline):
     state = StateManager()
     va, _, _ = make_assistant(state, [])
     assert va._choose_game() == G.RUNNER
+
+
+def test_game_button_raises_the_speech_interrupt():
+    state = StateManager()
+    state.post_game_input("left")
+    assert state.speech_interrupt.is_set()
+
+
+def test_game_line_is_skipped_when_the_player_already_pressed(offline):
+    state = StateManager()
+    va, tts, _ = make_assistant(state, [])
+    state.post_game_input("left")
+    va._game_say(V.RPS_SHOOT)
+    assert tts.said == []                        # BMO doesn't make them wait
+    assert state.take_game_input(0) == "left"    # and the press still counts
+
+
+def test_game_lines_are_spoken_as_interruptible(offline):
+    state = StateManager()
+    va, tts, _ = make_assistant(state, [])
+    calls = []
+    va.audio.play = lambda *a, **k: calls.append(k) or 0.0
+    va._game_say(V.RPS_SHOOT)
+    assert calls and calls[0]["interruptible"] is True
+
+
+def test_audio_stops_an_interruptible_line_on_a_game_press():
+    from hw.audio_io import AudioIO
+    state = StateManager()
+    audio = AudioIO.__new__(AudioIO)  # no sound card needed for this check
+    audio.state, audio.stop_event = state, state.stop_event
+    import threading
+    audio._abort_playback = threading.Event()
+    state.post_game_input("a")
+    assert audio._should_stop(interruptible=True)
+    assert not audio._should_stop(interruptible=False)  # chimes / jump sounds play on
+
+
+def test_game_lines_are_short():
+    for line in (V.RUNNER_INTRO, V.RPS_INTRO, V.RPS_NO_PICK, V.PLAY_AGAIN, V.GAME_BYE,
+                 G.result_line("rock", "scissors"), G.result_line("rock", "paper")):
+        assert len(line.split()) <= 9, line
+
+
+class SlowAudio(FakeAudio):
+    """Pretends playback takes ``seconds`` and checks the caption meanwhile."""
+
+    def __init__(self, state, seconds):
+        super().__init__()
+        self.state, self.seconds, self.caption_seen = state, seconds, []
+
+    def play(self, *a, **k):
+        self.state.clock = lambda: self.t0 + self.seconds  # time passes while talking
+        s = self.state.snapshot()
+        self.caption_seen.append(s.caption_until > self.state.clock())
+        return 0.0
+
+
+def test_caption_stays_up_for_a_long_reply_then_lingers_briefly(offline):
+    import config
+    state = StateManager()
+    va, _, _ = make_assistant(state, [])
+    audio = SlowAudio(state, seconds=20)  # longer than the old fixed 6 s
+    audio.t0 = state.clock()
+    va.audio = audio
+    va.say("A long reply that takes twenty seconds to speak.", cache=True)
+    assert audio.caption_seen == [True]            # still up at the end of speech
+    left = state.snapshot().caption_until - state.clock()
+    assert 0 < left <= config.CAPTION_LINGER_S + 0.5
+
+
+def test_silent_caption_gets_reading_time():
+    assert V.reading_time("one two three") == 3.0
+    assert V.reading_time("word " * 300) == 12.0
