@@ -16,8 +16,11 @@ onnxruntime==1.20.1
 sounddevice==0.5.1
 pygame==2.6.1
 anthropic>=0.106
+SpeechRecognition>=3.10       # free Google recognizer (testing STT)
 google-cloud-speech>=2.27
-gTTS>=2.5.4
+piper-tts==1.8.0             # BMO's offline voice (aarch64 abi3 wheel; uses the onnxruntime above)
+edge-tts==7.3.1              # optional online child voice (BMO_TTS_ENGINE=edge)
+gTTS>=2.5.4                  # last-resort TTS fallback
 python-dotenv>=1.0
 psutil>=5.9
 pytest>=8

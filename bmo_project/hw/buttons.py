@@ -8,7 +8,8 @@ level is not yet confirmed with a meter, hence BMO_BUTTON_ACTIVE_HIGH.
 Callbacks only post an event to the StateManager queue - never slow work in a
 gpiozero callback thread.
 
-Laptop: the display loop maps keys 1-7 and P to the same events (KEY_EVENTS).
+Laptop: the display loop maps keys 1-7, P, the arrows and space to the same
+events (KEY_EVENTS).
 """
 from __future__ import annotations
 
@@ -40,6 +41,13 @@ KEY_EVENTS: Dict[str, EventType] = {
     "6": EventType.VOLUME_DOWN,
     "7": EventType.MUTE,
     "p": EventType.PET,
+    # arrows mirror the physical D-pad and space the red button, so games
+    # play naturally on a laptop keyboard ("g" opens the game picker: display.py)
+    "space": EventType.TALK,
+    "up": EventType.VOLUME_UP,
+    "down": EventType.VOLUME_DOWN,
+    "left": EventType.TOGGLE_FACE,
+    "right": EventType.SHOW_EMOTION,
 }
 
 _REPEATING = {EventType.VOLUME_UP, EventType.VOLUME_DOWN}

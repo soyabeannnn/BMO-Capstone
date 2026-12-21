@@ -1,14 +1,20 @@
 # Laptop testing (Phase 2, BMO_HW=laptop). Loose pins: any recent Python works.
-# No TFLite runtime wheel on Windows/new Pythons? Install `tensorflow` (or ai-edge-litert
-# where available) only if you want real emotion labels on the laptop; without one BMO
-# still runs and just reports face presence + neutral.
+# ai-edge-litert runs the emotion model (has Windows wheels incl. Python 3.14, no TensorFlow
+# needed). Without it, or without models/emotion_model.tflite, BMO still runs and just
+# reports face presence + neutral. pandas/pyarrow are only for training/fetch_fer2013.py.
+ai-edge-litert
+pandas
+pyarrow
 numpy
 scipy
-opencv-python
+opencv-python>=4.10,<5   # OpenCV 5 removed CascadeClassifier (BMO's fallback face detector)
 sounddevice
 pygame-ce        # or pygame; pygame-ce has wheels for the newest Python versions
 anthropic
+SpeechRecognition>=3.10       # free Google recognizer (testing STT)
 google-cloud-speech
+piper-tts
+edge-tts
 gTTS
 python-dotenv
 psutil

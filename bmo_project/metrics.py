@@ -2,6 +2,9 @@
 
 - logs/voice_latency.csv  : per-turn STT / Claude / TTS / end-to-end seconds
 - logs/system_metrics.csv : every 30 s CPU temp, RAM, emotion FPS, display FPS, battery
+- logs/games.csv          : per game session, score + emotion before/after
+- logs/checkins.csv       : per check-in, emotion, what the user chose, emotion after
+- logs/llm_usage.csv      : per Claude call, input/output tokens + estimated US$
 Targets: e2e < 5 s, STT < 1.5 s, Claude < 2 s, TTS < 0.5 s, >= 5 FPS,
 CPU < 80 C, no steady RAM growth.
 """
@@ -42,12 +45,45 @@ class CsvLogger:
 
 # e2e_s: end of user speech -> first audio sample out (includes the 1.5 s
 # end-of-speech silence wait); post_record_s: recording stopped -> first audio.
+# tts_s: until the FIRST sentence is ready (the rest is made while it plays).
 VOICE_FIELDS = ["trigger", "record_s", "stt_s", "llm_s", "tts_s", "e2e_s", "post_record_s",
                 "transcript_chars", "reply_chars", "path"]
 
 
 def voice_latency_logger() -> CsvLogger:
     return CsvLogger(config.LOG_DIR / "voice_latency.csv", VOICE_FIELDS)
+
+
+# One row per game session (games.py). emotion_before/after let the report
+# check whether playing lifted the user's (camera-read) mood.
+# runner: score = best score this session, best = all-time best.
+# rps: score = matches the user won; rps_*_wins = matches won by each side.
+GAME_FIELDS = ["game", "trigger", "plays", "score", "best", "rps_user_wins", "rps_bmo_wins",
+               "rounds", "duration_s", "emotion_before", "emotion_after"]
+
+
+def games_logger() -> CsvLogger:
+    return CsvLogger(config.LOG_DIR / "games.csv", GAME_FIELDS)
+
+
+# One row per check-in: auto = BMO noticed sad/angry, button = B3. No transcript
+# is stored. outcome: corrected, not_now, no_reply, talked, feels_better,
+# still_upset, no_reply_after (an activity), safety, offline, call_limit, unfinished.
+CHECKIN_FIELDS = ["trigger", "emotion", "outcome", "activities", "emotion_after", "duration_s"]
+
+
+def checkins_logger() -> CsvLogger:
+    return CsvLogger(config.LOG_DIR / "checkins.csv", CHECKIN_FIELDS)
+
+
+# One row per Claude call (voice_response.Brain). A sudden jump in rows or
+# tokens = a loop bug; the totals give real cost per reply for the report.
+LLM_USAGE_FIELDS = ["model", "mode", "input_tokens", "output_tokens", "cost_usd",
+                    "stop_reason", "calls_today"]
+
+
+def llm_usage_logger() -> CsvLogger:
+    return CsvLogger(config.LOG_DIR / "llm_usage.csv", LLM_USAGE_FIELDS)
 
 
 def cpu_temp_c() -> Optional[float]:

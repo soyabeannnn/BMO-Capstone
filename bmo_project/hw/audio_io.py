@@ -25,7 +25,7 @@ import wave
 from collections import deque
 from math import gcd
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Callable, Iterable, Optional, Tuple
 
 import numpy as np
 
@@ -226,6 +226,7 @@ class AudioIO:
         self.stop_event = stop_event or threading.Event()
         self._lock = threading.RLock()
         self._in_stream = None
+        self._out_stream = None  # speaker opened ahead of time, not playing yet
         self._abort_playback = threading.Event()
         self.in_device = _find_device("input")
         self.out_device = _find_device("output")
@@ -235,6 +236,7 @@ class AudioIO:
     def _open_capture(self) -> None:
         if self._in_stream is not None:
             return
+        self._drop_prepared()  # half-duplex: never hold the speaker while recording
         self._in_stream = self._sd.InputStream(
             device=self.in_device, channels=config.CAPTURE_CHANNELS,
             samplerate=config.HW_SAMPLE_RATE, dtype="int32", blocksize=0)
@@ -300,8 +302,41 @@ class AudioIO:
                     return audio, last_loud_t
 
     # ------------------------------------------------------------ playback
+    def _open_speaker(self):
+        return self._sd.OutputStream(device=self.out_device,
+                                     channels=config.PLAYBACK_CHANNELS,
+                                     samplerate=config.HW_SAMPLE_RATE, dtype="float32")
+
+    def prepare_playback(self) -> None:
+        """Open the speaker in the background while Claude is thinking.
+        Opening it took ~0.7 s on the test laptop, right before BMO spoke."""
+        threading.Thread(target=self._prepare, name="speaker-open", daemon=True).start()
+
+    def _prepare(self) -> None:
+        with self._lock:
+            if (self._out_stream is not None or self.state.muted or self.stop_event.is_set()):
+                return
+            self.close_capture()
+            try:
+                self._out_stream = self._open_speaker()
+            except Exception as exc:  # play() tries again and reports it
+                log.debug("speaker not ready yet: %s", exc)
+
+    def _take_prepared(self):
+        out, self._out_stream = self._out_stream, None
+        return out
+
+    def _drop_prepared(self) -> None:
+        out = self._take_prepared()
+        if out is not None:
+            out.close()
+
     def stop_playback(self) -> None:
         self._abort_playback.set()
+
+    def _should_stop(self) -> bool:
+        return (self._abort_playback.is_set() or self.state.muted
+                or self.stop_event.is_set())
 
     def play(self, mono: np.ndarray, rate: int, drive_mouth: bool = False) -> Optional[float]:
         """Play float mono audio on both channels at the current volume.
@@ -309,32 +344,40 @@ class AudioIO:
         Returns perf_counter() of the first written block (for latency logs),
         or None if nothing was played (muted / empty / aborted early).
         """
-        if self.state.muted or len(mono) == 0:
+        if len(mono) == 0:
+            return None
+        return self.play_stream([(mono, rate)], drive_mouth=drive_mouth)
+
+    def play_stream(self, parts: Iterable[Tuple[np.ndarray, int]],
+                    drive_mouth: bool = False) -> Optional[float]:
+        """Play (mono, rate) parts back to back on one open stream. ``parts``
+        may be a generator that is still making the later parts (BMO speaks its
+        first sentence while the rest is synthesised). Returns like play()."""
+        if self.state.muted:
             return None
         with self._lock:
             self.close_capture()  # half-duplex: never capture while speaking
             self._abort_playback.clear()
-            data = resample(to_float(mono), rate, config.HW_SAMPLE_RATE)
-            data = data * volume_gain(self.state.volume)
-            stereo = mono_to_stereo(data).astype(np.float32)
             first_t = None
             block = config.PLAYBACK_BLOCK
             try:
-                with self._sd.OutputStream(device=self.out_device,
-                                           channels=config.PLAYBACK_CHANNELS,
-                                           samplerate=config.HW_SAMPLE_RATE,
-                                           dtype="float32") as out:
-                    for start in range(0, len(stereo), block):
-                        if (self._abort_playback.is_set() or self.state.muted
-                                or self.stop_event.is_set()):
-                            break
-                        chunk = stereo[start:start + block]
+                with self._take_prepared() or self._open_speaker() as out:
+                    for mono, rate in parts:
+                        data = resample(to_float(mono), rate, config.HW_SAMPLE_RATE)
+                        data = data * volume_gain(self.state.volume)
+                        stereo = mono_to_stereo(data).astype(np.float32)
+                        for start in range(0, len(stereo), block):
+                            if self._should_stop():
+                                return first_t
+                            chunk = stereo[start:start + block]
+                            if drive_mouth:
+                                level = float(np.sqrt(np.mean(chunk[:, 0] ** 2)))
+                                self.state.set_mouth_level(min(1.0, level * 6.0))
+                            out.write(np.ascontiguousarray(chunk))
+                            if first_t is None:
+                                first_t = time.perf_counter()
                         if drive_mouth:
-                            level = float(np.sqrt(np.mean(chunk[:, 0] ** 2)))
-                            self.state.set_mouth_level(min(1.0, level * 6.0))
-                        out.write(np.ascontiguousarray(chunk))
-                        if first_t is None:
-                            first_t = time.perf_counter()
+                            self.state.set_mouth_level(0.0)  # closed if the next part is late
             except Exception as exc:
                 log.error("playback failed: %s", exc)
             finally:
@@ -342,14 +385,21 @@ class AudioIO:
                     self.state.set_mouth_level(0.0)
             return first_t
 
-    def play_wav(self, path: Path) -> Optional[float]:
+    def play_wav(self, path: Path, drive_mouth: bool = False) -> Optional[float]:
+        """Play a sound file. WAV is read directly; MP3/OGG/etc. are decoded
+        with ffmpeg (or pygame on laptops without ffmpeg)."""
         try:
-            mono, rate = load_wav(path)
+            if Path(path).suffix.lower() == ".wav":
+                mono, rate = load_wav(path)
+            else:
+                mono, rate = decode_mp3(Path(path).read_bytes())
         except Exception as exc:
             log.warning("cannot load %s: %s", path, exc)
             return None
-        return self.play(mono, rate)
+        return self.play(mono, rate, drive_mouth=drive_mouth)
 
     def close(self) -> None:
         self.stop_playback()
+        with self._lock:
+            self._drop_prepared()
         self.close_capture()

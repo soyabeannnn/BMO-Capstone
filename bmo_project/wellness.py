@@ -3,7 +3,8 @@
 Pure functions only (no audio, no threads) so all of it is unit-testable:
 - ``detect_self_harm`` - keyword/intent check run on EVERY transcript before
   anything else. It overrides all other flows (HTA step 5).
-- activity menus per emotion (sad -> encouragement/talk, angry -> breathing/break)
+- activity menus per emotion (sad -> encouragement/talk, then a game;
+  angry -> breathing/break)
 - the short spoken scripts BMO uses during a check-in.
 """
 from __future__ import annotations
@@ -80,12 +81,14 @@ ENCOURAGE = "encourage"
 TALK = "talk"
 BREATHING = "breathing"
 BREAK = "break"
+GAME = "game"   # a mini-game as a light distraction (sad only; see games.py)
 
 ACTIVITY_NAMES = {
     ENCOURAGE: "a joke or some encouragement",
     TALK: "talking it through",
     BREATHING: "some guided breathing",
     BREAK: "a short break",
+    GAME: "a little game",
 }
 
 # What the user might say to pick each activity.
@@ -94,20 +97,28 @@ _ACTIVITY_KEYWORDS = {
     TALK: ("talk", "chat", "vent", "share", "listen", "cerita", "bual"),
     BREATHING: ("breath", "breathe", "calm", "relax", "nafas"),
     BREAK: ("break", "water", "stretch", "walk", "rest", "rehat", "air"),
+    GAME: ("game", "play", "jump", "rock", "scissors", "main"),
 }
 
 
 def activities_for(emotion: str) -> List[str]:
-    """Ordered menu: the first two are the ones BMO leads with (HTA step 5)."""
+    """Ordered menu: the first two are the ones BMO leads with (HTA step 5).
+
+    Sad users are also offered a little game third: a playful distraction
+    suits low mood. Angry users lead with calming activities instead, since
+    a fast game is more likely to frustrate than settle.
+    """
     if emotion == "angry":
         return [BREATHING, BREAK, ENCOURAGE, TALK]
-    return [ENCOURAGE, TALK, BREATHING, BREAK]  # sad and default
+    return [ENCOURAGE, TALK, GAME, BREATHING, BREAK]  # sad and default
 
 
 def menu_prompt(emotion: str) -> str:
-    first, second = activities_for(emotion)[:2]
-    return (f"Would you like {ACTIVITY_NAMES[first]}, or {ACTIVITY_NAMES[second]}? "
-            "I can also do breathing or a short break.")
+    menu = activities_for(emotion)
+    first, second = menu[:2]
+    extra = ("I can also play a little game with you, or do breathing or a short break."
+             if GAME in menu else "I can also do breathing or a short break.")
+    return f"Would you like {ACTIVITY_NAMES[first]}, or {ACTIVITY_NAMES[second]}? {extra}"
 
 
 def parse_activity(text: str, menu: List[str]) -> Optional[str]:

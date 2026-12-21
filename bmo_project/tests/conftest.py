@@ -30,3 +30,10 @@ def state(clock):
     s = StateManager(clock=clock)
     s.set_mode("idle")
     return s
+
+
+@pytest.fixture(autouse=True)
+def no_weather_prefetch(monkeypatch):
+    """Tests never fetch the forecast in the background."""
+    import live_info
+    monkeypatch.setattr(live_info, "prefetch", lambda: None)

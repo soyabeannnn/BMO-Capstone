@@ -1,0 +1,16 @@
+{
+  "labels": [
+    "angry",
+    "disgusted",
+    "fearful",
+    "happy",
+    "sad",
+    "surprised",
+    "neutral"
+  ],
+  "normalisation": "-1_1",
+  "input_size": 96,
+  "source_size": 48,
+  "quantisation": "float16",
+  "backbone": "MobileNetV2 a=1.0"
+}

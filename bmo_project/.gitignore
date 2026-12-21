@@ -11,3 +11,14 @@ training/best.keras
 *.csv.gz
 fer2013*/
 fer2013.csv
+# Piper voices (~63 MB each) - fetch with tools/get_piper_voice.py
+models/piper/
+
+# Startup clip you supply yourself (may be copyrighted) - never commit it
+assets/sounds/startup.*
+
+venv/
+
+# Google Cloud service-account keys - never commit them
+google-stt-key*.json
+google_credentials*.json

@@ -6,7 +6,7 @@
 
 **BMO** — a Raspberry Pi 5 desktop companion shaped like BMO from *Adventure Time* (capstone project, Lee Jia Yi, 22051650, Sunway University; supervisor Dr Faris Syahmi Samidi).
 
-It watches the user's face, classifies emotion on-device, shows an animated BMO face on a 4.3" screen, and talks with the user by voice (cloud STT → Claude → TTS). When the user looks **sad or angry for >30 s**, BMO gently checks in and offers a wellness activity. Seven front buttons and a petting sensor give physical control.
+It watches the user's face, classifies emotion on-device, shows an animated BMO face on a 4.3" screen, and talks with the user by voice (cloud STT → Claude → TTS). When the user looks **sad or angry for >20 s**, BMO gently checks in and offers a wellness activity. Seven front buttons and a petting sensor give physical control.
 
 Target users: university students and desk workers. Tone: kind, playful, short, never clinical.
 
@@ -66,13 +66,14 @@ The project decided to **fix the channel mismatch in software**, not rewiring.
 2. **Wake BMO** — say "Hey B-MO" (on-device wake word) **or** press B1 → chime + listening face. Wake word ignored while muted. No cue within 2 s → user retries/uses B1.
 3. **Ask a question** — user speaks; recording stops after **~1.5 s silence**; transcript + current emotion → Claude; thinking face while waiting; talking face while speaking. **8 s follow-up window** after BMO finishes (no wake word needed). "Bye BMO" or silence → idle. If BMO didn't catch it, it says so. If offline, BMO says so and only button functions work.
 4. **Emotion reading (continuous)** — face detection + 7-class FER at **5 FPS**, smoothed by **mode of last 5 predictions**. **No face >5 s → neutral.** B2 or "BMO, how do I look?" → BMO shows/says the label. User can correct ("I'm just tired") → **no check-ins for 10 min**.
-5. **Support when sad or angry** — trigger: **sad or angry persists >30 s** and no cooldown. BMO asks as a question ("You seem a bit down. Want to talk?"). "Not now" → **back off 15 min**. "Yes" → offer activities:
+5. **Support when sad or angry** — trigger: **sad or angry persists >20 s** (changed from the HTA's 30 s on 2026-12-19; `BMO_CHECKIN_AFTER_S`) and no cooldown. BMO asks as a question ("You seem a bit down. Want to talk?"). "Not now" → **back off 15 min**. "Yes" → offer activities:
    - sad → lead with **encouragement/joke** or **talk it through**
    - angry → lead with **guided breathing** (on-screen animation) or **short break** (water/stretch/walk)
    - user may pick any; after the activity BMO asks how they feel; still upset → offer one more option.
    - **Self-harm mention at any point → stop activities and give helplines** (overrides everything): Talian HEAL **15555** (8am–midnight), Befrienders KL **03-7627 2929** (24 h).
 6. **Buttons** — B5/B6 volume, B7 mute, B4 face toggle, B3 wellness tip (goes straight to step 5's activity menu).
 7. **Close BMO** — tap the on-screen **X** (56 px, top-right) → "Tap X again to close BMO" → second tap within **3 s** closes; otherwise X resets. **Esc** also closes. On close: set shared `stop_event`, stop/close Picamera2, stop audio, join all threads, `pygame.quit()`.
+8. **Play a game** (added 2026-12-01, approved by supervisor; to be added to the HTA/report). **BMO Jump** is an offline endless runner: jump over characters on the ground, duck (D-pad down / tap the grass) under floating ones. All obstacle kinds appear from level 1; each level (up to 10) only adds speed and more obstacles, and the best score is saved. **Rock, paper, scissors** is best of 3, picked with the D-pad, touch or voice. Start one by voice ("let's play a game"), with the on-screen game-pad icon, or from the wellness menu (offered **third, to sad users only**). During a game all buttons are game controls and **green B7 quits**. Code: `games.py` (rules), `display.py` (drawing + runner physics on the main thread), `voice_response.py` (flow, sounds). Each session is logged to `logs/games.csv` with emotion before/after.
 
 ## 5. Architecture
 
@@ -201,7 +202,7 @@ Write all metrics to `logs/*.csv` with timestamps.
   ```
 - Single instance: `fcntl` lock file in `$XDG_RUNTIME_DIR` (HTA says "pgrep check" — a lock is the robust version).
 - Logging via `logging` to `logs/bmo.log` + console. Every thread catches exceptions, logs, and degrades (e.g. camera fails → emotion stays neutral + `error` badge; network down → offline line), never crashes the app.
-- Write pytest tests for: smoothing, no-face→neutral, 30 s sad/angry trigger, 10/15 min cooldowns, 8 s follow-up, X double-tap timing, int32-left→int16-16k conversion, mono→stereo duplication, self-harm detector.
+- Write pytest tests for: smoothing, no-face→neutral, 20 s sad/angry trigger, 10/15 min cooldowns, 8 s follow-up, X double-tap timing, int32-left→int16-16k conversion, mono→stereo duplication, self-harm detector.
 - Keep modules small and readable — this is assessed coursework; docstrings explaining *why* help the report.
 
 ## 11. Current status (as of 2026-11-19)

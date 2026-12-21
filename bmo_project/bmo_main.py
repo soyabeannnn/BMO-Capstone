@@ -139,12 +139,14 @@ def main() -> int:
             log.exception("audio unavailable - continuing without sound")
             audio = _NullAudio()
 
-        from metrics import MetricsThread, voice_latency_logger
+        from metrics import MetricsThread, checkins_logger, games_logger, voice_latency_logger
         from voice_response import VoiceAssistant
         from wake_word import WakeWordDetector
         voice = VoiceAssistant(state, audio, WakeWordDetector(),
                                latency_csv=voice_latency_logger(),
-                               startup_ready=emotion.ready)
+                               startup_ready=emotion.ready,
+                               games_csv=games_logger(),
+                               checkins_csv=checkins_logger())
         threads.append(voice)
         threads.append(MetricsThread(state))
 

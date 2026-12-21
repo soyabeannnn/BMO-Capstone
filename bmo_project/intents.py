@@ -2,11 +2,13 @@
 
 These run on the STT transcript before (or instead of) the LLM call so the
 important control phrases work reliably and fast: yes/no, "not now",
-"bye BMO", "how do I look?" and emotion corrections like "I'm just tired".
+"bye BMO", "how do I look?", emotion corrections like "I'm just tired" and
+game requests ("let's play rock paper scissors").
 """
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 from wellness import normalise
 
@@ -60,3 +62,76 @@ def still_upset(text: str) -> bool:
     if re.search(_STILL_UPSET, t):
         return True
     return not re.search(_BETTER, t)
+
+
+# --------------------------------------------------------------------------
+# Games
+# --------------------------------------------------------------------------
+_RPS = r"rock,? paper|paper,? scissors?|\brps\b|batu,? kertas|kertas,? gunting"
+# The jump game needs a game-ish word too, so "tell me about dinosaurs" stays a chat.
+_RUNNER = (r"\bbmo jump\b|\b(jump(ing)?|dino(saur)?|runner|running) game\b"
+           r"|\bplay (the )?(jump(ing)?|dino(saur)?)\b")
+_ANY_GAME = (r"\b(play|main|start)\b.*\bgames?\b|\bgames?\b.*\b(play|main)\b"
+             r"|\b(wanna|want to|let'?s) play\b|\bjom main\b")
+_STOP_GAME = r"\b(stop|quit|end|exit|enough|i'?m done|berhenti|dah)\b"
+
+
+def game_request(text: str) -> Optional[str]:
+    """'runner', 'rps', 'any' (the user wants *a* game) or None."""
+    t = normalise(text)
+    if re.search(_RPS, t):
+        return "rps"
+    if re.search(_RUNNER, t):
+        return "runner"
+    if re.search(_ANY_GAME, t):
+        return "any"
+    return None
+
+
+def is_stop_game(text: str) -> bool:
+    t = normalise(text)
+    return bool(re.search(_STOP_GAME, t)) or is_goodbye(t)
+
+
+_WEATHER = (r"\b(weather|forecast|rain|raining|rainy|umbrella|sunny|cloudy|thunder|storm|"
+            r"temperature|how hot|how cold|cuaca|hujan|panas)\b")
+
+
+def is_weather(text: str) -> bool:
+    """A weather question: BMO fetches a real forecast for Claude (live_info.py)."""
+    t = normalise(text)
+    return bool(re.search(_WEATHER, t))
+
+
+# "weather in KL tomorrow" -> "kuala lumpur". Time words after in/at/for are
+# not places ("rain in the morning", "forecast for tomorrow").
+_PLACE_ALIASES = {"kl": "kuala lumpur", "pj": "petaling jaya", "jb": "johor bahru",
+                  "kk": "kota kinabalu", "uk": "united kingdom"}
+_TIME_WORDS = (r"today|tonight|tomorrow|now|right now|currently|later|soon|please|bmo|"
+               r"this \w+|next \w+|the (?:next|coming|morning|afternoon|evening|night|week|weekend)\b.*|"
+               r"(?:on )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|morning|afternoon|evening|"
+               r"night|weekend|week|like|be like|going to be|is|esok|hari ini|sekarang|malam ini|lusa")
+_NOT_A_PLACE = re.compile(
+    r"^(?:an?|the|my|our|your|his|her|their|here|there|me|us|this|that|it|\d+|one|two|three|"
+    r"few|some|general|case|class|school|work|campus|town|outside)\b")
+
+
+def weather_place(text: str) -> str:
+    """The place named in a weather question, or "" for BMO's home location."""
+    t = re.sub(r"[^\w\s'-]", " ", text.lower())
+    t = re.sub(r"\s+", " ", t).strip()
+    start = re.search(_WEATHER, t)
+    if not start:
+        return ""
+    for m in re.finditer(r"\b(?:in|at|for|di|kat|dekat)\s+(?=(.+)$)", t[start.end():]):
+        place = m.group(1)
+        # drop a second clause, then time words from the end: "penang tomorrow morning"
+        place = re.split(r"\b(?:in|at|for|on|and|or|because|so|if|when)\b", place)[0].strip()
+        while True:
+            shorter = re.sub(rf"(?:^|\s)(?:{_TIME_WORDS})$", "", place).strip()
+            if shorter == place:
+                break
+            place = shorter
+        if place and not _NOT_A_PLACE.match(place) and len(place.split()) <= 4:
+            return _PLACE_ALIASES.get(place, place)
+    return ""

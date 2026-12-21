@@ -42,6 +42,8 @@ def main():
     ap.add_argument("--alpha", type=float, default=1.0, help="MobileNet-V2 width multiplier")
     ap.add_argument("--quant", choices=["float16", "int8"], default="float16")
     ap.add_argument("--out", default=str(ROOT / "models" / "emotion_model.tflite"))
+    ap.add_argument("--limit", type=int, default=0,
+                    help="use only the first N train/val images (quick pipeline smoke test)")
     args = ap.parse_args()
 
     import tensorflow as tf
@@ -55,16 +57,29 @@ def main():
         n_val = len(idx) // 10
         x_val, y_val = x_train[idx[:n_val]], y_train[idx[:n_val]]
         x_train, y_train = x_train[idx[n_val:]], y_train[idx[n_val:]]
+    if args.limit:
+        x_train, y_train = x_train[:args.limit], y_train[:args.limit]
+        x_val, y_val = x_val[:args.limit], y_val[:args.limit]
     print(f"train {len(x_train)}  val {len(x_val)}")
 
     size = args.size
 
-    def prep(x, y):
+    def to_rgb(x, y):
+        """48x48 uint8 -> size x size x 3 float in [0, 255] (NOT yet normalised)."""
         x = tf.cast(x[..., None], tf.float32)
         x = tf.image.resize(x, (size, size))
-        x = tf.image.grayscale_to_rgb(x)
-        return x / 127.5 - 1.0, tf.one_hot(y, 7)
+        return tf.image.grayscale_to_rgb(x), tf.one_hot(y, 7)
 
+    def normalise(x, y):
+        return x / 127.5 - 1.0, y  # MobileNet-V2 convention, matches emotion_model.json
+
+    def prep(x, y):
+        return normalise(*to_rgb(x, y))
+
+    # Augment while pixels are still in [0, 255]. Keras 3's RandomContrast clips
+    # its output to value_range=(0, 255); applied after normalising to [-1, 1] it
+    # turned every darker-than-mid-grey pixel black, so the model trained on
+    # washed-out faces and scored ~45% (biased towards 'sad') on clean test images.
     augment = tf.keras.Sequential([
         tf.keras.layers.RandomFlip("horizontal"),
         tf.keras.layers.RandomRotation(0.06),
@@ -74,12 +89,21 @@ def main():
     ])
 
     train_ds = (tf.data.Dataset.from_tensor_slices((x_train, y_train))
-                .shuffle(10_000).map(prep, num_parallel_calls=tf.data.AUTOTUNE)
+                .shuffle(10_000).map(to_rgb, num_parallel_calls=tf.data.AUTOTUNE)
                 .batch(args.batch)
-                .map(lambda x, y: (augment(x, training=True), y), num_parallel_calls=tf.data.AUTOTUNE)
+                .map(lambda x, y: (tf.clip_by_value(augment(x, training=True), 0.0, 255.0), y),
+                     num_parallel_calls=tf.data.AUTOTUNE)
+                .map(normalise, num_parallel_calls=tf.data.AUTOTUNE)
                 .prefetch(tf.data.AUTOTUNE))
     val_ds = (tf.data.Dataset.from_tensor_slices((x_val, y_val))
               .map(prep).batch(args.batch).prefetch(tf.data.AUTOTUNE))
+
+    # Guard against this class of bug: one augmented batch must still span [-1, 1].
+    sample, _ = next(iter(train_ds))
+    lo, hi = float(tf.reduce_min(sample)), float(tf.reduce_max(sample))
+    print(f"augmented batch range [{lo:.2f}, {hi:.2f}] (expect about [-1, 1])")
+    if lo > -0.5:
+        raise SystemExit("augmentation is clipping dark pixels - check the augment pipeline")
 
     counts = np.bincount(y_train, minlength=7)
     class_weight = {i: float(len(y_train) / (7 * max(c, 1))) for i, c in enumerate(counts)}

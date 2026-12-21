@@ -23,7 +23,7 @@ log = logging.getLogger(__name__)
 
 MODES = (
     "loading", "idle", "listening", "thinking", "talking", "breathing",
-    "checkin", "showing_emotion", "closing", "error",
+    "checkin", "showing_emotion", "game", "closing", "error",
 )
 
 
@@ -36,12 +36,27 @@ class EventType(str, Enum):
     VOLUME_DOWN = "volume_down"    # B6
     MUTE = "mute"                  # B7
     PET = "pet"                    # TTP223
+    GAME = "game"                  # on-screen game picker (source = "runner" | "rps")
     CLOSE = "close"
 
 
 # Events the voice thread must handle (they speak / listen). Everything else is
 # instant and handled on the main thread.
-VOICE_EVENTS = {EventType.TALK, EventType.SHOW_EMOTION, EventType.WELLNESS, EventType.PET}
+VOICE_EVENTS = {EventType.TALK, EventType.SHOW_EMOTION, EventType.WELLNESS, EventType.PET,
+                EventType.GAME}
+
+# While a game runs, every button becomes a game control (names used by
+# games.py / voice_response.py). Green B7 always quits the game, so a user can
+# never get "stuck" in one. Volume/face/mute go back to normal afterwards.
+GAME_BUTTONS = {
+    EventType.TALK: "a",            # red big
+    EventType.WELLNESS: "b",        # blue big
+    EventType.MUTE: "quit",         # green big
+    EventType.VOLUME_UP: "up",      # d-pad
+    EventType.VOLUME_DOWN: "down",
+    EventType.TOGGLE_FACE: "left",
+    EventType.SHOW_EMOTION: "right",
+}
 
 
 @dataclass(frozen=True)
@@ -75,6 +90,19 @@ class Snapshot:
     battery: Optional[float] = None
     emotion_fps: float = 0.0
     display_fps: float = 0.0
+    # games (see games.py)
+    game_kind: str = ""            # "" | "runner" | "rps"
+    game_phase: str = ""           # runner: ready/playing/over; rps: choose/reveal/over
+    game_id: int = 0               # bumps on every (re)start so the display resets
+    game_score: int = 0            # runner: last score
+    game_quit: bool = False        # the user left with green / timeout
+    game_new_best: bool = False
+    runner_best: int = 0           # persisted in settings.json
+    rps_user: str = ""
+    rps_bmo: str = ""
+    rps_result: str = ""           # win / lose / draw (user's view)
+    rps_user_wins: int = 0
+    rps_bmo_wins: int = 0
     now: float = 0.0
 
 
@@ -96,6 +124,8 @@ class StateManager:
         self._s = _State()
         self.events: "queue.Queue[Event]" = queue.Queue()        # from gpio/keyboard
         self.voice_events: "queue.Queue[Event]" = queue.Queue()  # for voice thread
+        self.game_inputs: "queue.Queue[str]" = queue.Queue()     # button names in a game
+        self.game_sounds: "queue.Queue[tuple]" = queue.Queue()   # (name, t) display -> voice
         self.stop_event = threading.Event()
         self._settings_file = settings_file
         self._load_settings()
@@ -125,7 +155,13 @@ class StateManager:
                 ev = self.events.get_nowait()
             except queue.Empty:
                 return close
-            if ev.type in VOICE_EVENTS:
+            if ev.type == EventType.CLOSE:
+                close = True
+            elif self.mode == "game":
+                name = GAME_BUTTONS.get(ev.type)
+                if name is not None:
+                    self.game_inputs.put(name)
+            elif ev.type in VOICE_EVENTS:
                 if ev.type == EventType.PET and not self.register_pet():
                     continue  # rate-limited
                 self.voice_events.put(ev)
@@ -137,8 +173,6 @@ class StateManager:
                 self.change_volume(-config.VOLUME_STEP)
             elif ev.type == EventType.MUTE:
                 log.info("muted=%s", self.toggle_mute())
-            elif ev.type == EventType.CLOSE:
-                close = True
 
     def set(self, **kwargs) -> None:
         """Set simple display-only fields (camera_ok, online, battery, fps...)."""
@@ -183,7 +217,7 @@ class StateManager:
         """Called by the emotion thread with the *smoothed* label.
 
         - No face for > NO_FACE_NEUTRAL_S -> neutral (HTA step 4).
-        - Tracks when sad/angry started so the 30 s check-in rule can fire.
+        - Tracks when sad/angry started so the 20 s check-in rule can fire.
         """
         now = self.clock()
         with self._lock:
@@ -231,11 +265,71 @@ class StateManager:
         with self._lock:
             self._s.checkin_blocked_until = max(self._s.checkin_blocked_until,
                                                 self.clock() + seconds)
-            self._s.negative_since = None  # require a fresh 30 s afterwards
+            self._s.negative_since = None  # require a fresh 20 s afterwards
 
     def checkins_blocked(self) -> bool:
         with self._lock:
             return self.clock() < self._s.checkin_blocked_until
+
+    # ----------------------------------------------------------------- games
+    def start_game(self, kind: str, phase: str) -> None:
+        """Enter (or restart) a game. Clears stale presses from the last round."""
+        self.clear_game_inputs()
+        with self._lock:
+            s = self._s
+            s.game_kind, s.game_phase = kind, phase
+            s.game_id += 1
+            s.game_score, s.game_quit, s.game_new_best = 0, False, False
+            s.rps_user = s.rps_bmo = s.rps_result = ""
+            s.rps_user_wins = s.rps_bmo_wins = 0
+            s.caption_until = 0.0
+        self.set_mode("game")
+
+    def end_game(self) -> None:
+        with self._lock:
+            self._s.game_kind, self._s.game_phase = "", ""
+        self.clear_game_inputs()
+        if self.mode == "game":
+            self.set_mode("idle")
+
+    def finish_runner(self, score: int, quit: bool = False) -> bool:
+        """BMO Jump ended (crash or quit). Returns True on a new best score."""
+        with self._lock:
+            s = self._s
+            if s.game_phase == "over":
+                return False  # already finished (display and voice can race)
+            s.game_phase, s.game_score, s.game_quit = "over", int(score), quit
+            new_best = not quit and score > s.runner_best
+            if new_best:
+                s.runner_best = int(score)
+            s.game_new_best = new_best
+        if new_best:
+            self._save_settings()
+        return new_best
+
+    def take_game_input(self, timeout: float) -> Optional[str]:
+        try:
+            return self.game_inputs.get(timeout=timeout)
+        except queue.Empty:
+            return None
+
+    def poll_game_inputs(self) -> list:
+        out = []
+        while True:
+            try:
+                out.append(self.game_inputs.get_nowait())
+            except queue.Empty:
+                return out
+
+    def clear_game_inputs(self) -> None:
+        self.poll_game_inputs()
+
+    def post_game_input(self, name: str) -> None:
+        """Touch on a game screen (main thread) -> same queue the buttons use."""
+        self.game_inputs.put(name)
+
+    def post_game_sound(self, name: str) -> None:
+        self.game_sounds.put((name, self.clock()))
 
     # ------------------------------------------------------------- follow-up
     def start_followup(self, seconds: float = config.FOLLOWUP_WINDOW_S) -> None:
@@ -316,6 +410,7 @@ class StateManager:
         try:
             data = json.loads(Path(self._settings_file).read_text())
             self._s.volume = int(max(0, min(100, data.get("volume", self._s.volume))))
+            self._s.runner_best = max(0, int(data.get("runner_best", 0)))
         except Exception as exc:  # corrupt file must never stop BMO starting
             log.warning("could not read settings: %s", exc)
 
@@ -325,6 +420,8 @@ class StateManager:
         try:
             path = Path(self._settings_file)
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({"volume": self.volume}))
+            with self._lock:
+                data = {"volume": self._s.volume, "runner_best": self._s.runner_best}
+            path.write_text(json.dumps(data))
         except Exception as exc:
             log.warning("could not save settings: %s", exc)

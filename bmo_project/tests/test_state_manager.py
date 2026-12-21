@@ -2,6 +2,9 @@ import config
 from state_manager import EventType, StateManager
 
 
+T = config.CHECKIN_AFTER_S  # sad/angry must last longer than this (20 s)
+
+
 def feed(state, clock, label, seconds, face=True, step=0.2):
     """Simulate the 5 FPS emotion thread."""
     t = 0.0
@@ -21,15 +24,16 @@ def test_no_face_becomes_neutral_after_5s(state, clock):
     assert state.emotion == "neutral"
 
 
-def test_checkin_fires_only_after_30s_of_sad(state, clock):
-    feed(state, clock, "sad", 29)
+def test_checkin_fires_only_after_the_threshold_of_sad(state, clock):
+    assert T == 20.0
+    feed(state, clock, "sad", T - 1)
     assert not state.should_check_in()
     feed(state, clock, "sad", 1.5)
     assert state.should_check_in()
 
 
 def test_angry_also_triggers_but_fearful_does_not(state, clock):
-    feed(state, clock, "angry", 31)
+    feed(state, clock, "angry", T + 1)
     assert state.should_check_in()
     s2 = StateManager(clock=clock)
     s2.set_mode("idle")
@@ -38,20 +42,20 @@ def test_angry_also_triggers_but_fearful_does_not(state, clock):
 
 
 def test_sad_then_angry_counts_as_continuous(state, clock):
-    feed(state, clock, "sad", 20)
-    feed(state, clock, "angry", 11)
+    feed(state, clock, "sad", T / 2)
+    feed(state, clock, "angry", T / 2 + 1)
     assert state.should_check_in()
 
 
 def test_happy_resets_negative_timer(state, clock):
-    feed(state, clock, "sad", 25)
+    feed(state, clock, "sad", T - 5)
     feed(state, clock, "happy", 1)
-    feed(state, clock, "sad", 25)
+    feed(state, clock, "sad", T - 5)
     assert not state.should_check_in()
 
 
 def test_checkin_not_while_busy_or_muted(state, clock):
-    feed(state, clock, "sad", 31)
+    feed(state, clock, "sad", T + 1)
     state.set_mode("talking")
     assert not state.should_check_in()
     state.set_mode("idle")
@@ -76,8 +80,8 @@ def test_not_now_blocks_for_15_minutes(state, clock):
     assert state.should_check_in()
 
 
-def test_block_requires_fresh_30s_after_cooldown(state, clock):
-    feed(state, clock, "sad", 31)
+def test_block_requires_a_fresh_stretch_after_cooldown(state, clock):
+    feed(state, clock, "sad", T + 1)
     state.block_checkins(60)
     clock.advance(61)
     state.update_emotion("sad", True)
