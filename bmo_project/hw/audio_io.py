@@ -303,6 +303,19 @@ class AudioIO:
 
     # ------------------------------------------------------------ playback
     def _open_speaker(self):
+        if self.out_device is None and config.IS_PI:
+            # The card's playback side can be busy at start-up (PipeWire held
+            # it), so PortAudio listed it with 0 outputs. Look again now:
+            # PortAudio caches its device list until it is re-initialised.
+            # Safe here: playback runs only while capture is closed (half-duplex).
+            try:
+                self._sd._terminate()
+                self._sd._initialize()
+                self.in_device = _find_device("input")
+                self.out_device = _find_device("output")
+                log.info("audio devices re-checked: in=%s out=%s", self.in_device, self.out_device)
+            except Exception as exc:
+                log.warning("re-checking audio devices failed: %s", exc)
         return self._sd.OutputStream(device=self.out_device,
                                      channels=config.PLAYBACK_CHANNELS,
                                      samplerate=config.HW_SAMPLE_RATE, dtype="float32")

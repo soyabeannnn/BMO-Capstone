@@ -70,20 +70,22 @@ class GpioButtons:
             if etype in _REPEATING:
                 kwargs.update(hold_time=config.VOLUME_REPEAT_DELAY_S, hold_repeat=True)
             btn = Button(pin, **kwargs)
-            btn.when_pressed = self._poster(etype, name)
+            btn.when_pressed = self._poster(etype, name, pin)
             if etype in _REPEATING:
-                btn.when_held = self._poster(etype, name + "-hold")
+                btn.when_held = self._poster(etype, name + "-hold", pin, quiet=True)
             self._devices.append(btn)
 
         # TTP223 is push-pull and HIGH while touched.
         pet = Button(config.PET_PIN, pull_up=None, active_state=True,
                      bounce_time=config.BUTTON_BOUNCE_S)
-        pet.when_pressed = self._poster(EventType.PET, "pet")
+        pet.when_pressed = self._poster(EventType.PET, "pet", config.PET_PIN)
         self._devices.append(pet)
         log.info("GPIO buttons ready (active_high=%s)", config.BUTTON_ACTIVE_HIGH)
 
-    def _poster(self, etype: EventType, source: str):
+    def _poster(self, etype: EventType, source: str, pin: int, quiet: bool = False):
         def _cb(*_):
+            if not quiet:  # one line per press: shows which cap is wired to which pin
+                log.info("button %s pressed (GPIO%s) -> %s", source, pin, etype.name)
             self.state.post_event(etype, source)
         return _cb
 

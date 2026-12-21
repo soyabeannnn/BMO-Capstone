@@ -222,7 +222,11 @@ class Display:
         import pygame as pg
         self.pg = pg
         self.state = state
-        pg.init()
+        # Only the screen and fonts: pg.init() would also start pygame's mixer,
+        # which (through PipeWire on the Pi) takes the voiceHAT's playback side
+        # and leaves AudioIO with no speaker. All sound goes through AudioIO.
+        pg.display.init()
+        pg.font.init()
         pg.display.set_caption("BMO")
         if config.APP_ICON.exists():  # taskbar / window icon (must be set before set_mode)
             try:

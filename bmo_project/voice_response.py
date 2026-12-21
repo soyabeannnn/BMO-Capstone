@@ -408,7 +408,7 @@ class VoiceAssistant(threading.Thread):
                 continue
             ev = self._next_event()
             if ev is not None:
-                self._handle(ev)
+                self._handle_event(ev)
 
     def _next_event(self) -> Optional[Event]:
         listen = (self.wake.available and not self.state.muted
@@ -432,7 +432,7 @@ class VoiceAssistant(threading.Thread):
             return None  # pressed while BMO was busy; don't replay it later
         return ev
 
-    def _handle(self, ev: Event) -> None:
+    def _handle_event(self, ev: Event) -> None:
         log.info("event %s (%s)", ev.type.value, ev.source)
         try:
             if ev.type == EventType.TALK:

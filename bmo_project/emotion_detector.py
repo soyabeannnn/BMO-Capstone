@@ -62,6 +62,23 @@ class EmotionSmoother:
 # --------------------------------------------------------------------------
 # Face detection
 # --------------------------------------------------------------------------
+_HAAR_FILE = "haarcascade_frontalface_default.xml"
+# Debian/Raspberry Pi OS's apt OpenCV (python3-opencv) has no cv2.data; its
+# cascades come from the opencv-data package in one of these folders.
+_HAAR_SYSTEM_DIRS = ("/usr/share/opencv4/haarcascades", "/usr/share/opencv/haarcascades")
+
+
+def _haar_path(cv2) -> Path:
+    """Find OpenCV's frontal-face cascade for pip and apt builds alike."""
+    data = getattr(cv2, "data", None)
+    candidates = [Path(data.haarcascades)] if data is not None else []
+    candidates += [Path(d) for d in _HAAR_SYSTEM_DIRS]
+    for folder in candidates:
+        if (folder / _HAAR_FILE).is_file():
+            return folder / _HAAR_FILE
+    raise FileNotFoundError(f"{_HAAR_FILE} not found (on the Pi: sudo apt install opencv-data)")
+
+
 class FaceDetector:
     def __init__(self, min_confidence: float = config.FACE_MIN_CONFIDENCE):
         self.backend = None
@@ -75,8 +92,7 @@ class FaceDetector:
             log.info("MediaPipe face detection unavailable (%s)", exc)
         if self.backend is None:
             import cv2
-            path = Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"
-            self._haar = cv2.CascadeClassifier(str(path))
+            self._haar = cv2.CascadeClassifier(str(_haar_path(cv2)))
             self.backend = "haar"
         log.info("face detector: %s", self.backend)
 

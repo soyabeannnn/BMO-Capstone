@@ -97,13 +97,16 @@ WAKE_WORD_MODEL_PATH = Path(os.getenv("BMO_WAKE_MODEL", MODELS_DIR / "hey_bmo.on
 # GPIO (BCM numbers). Do NOT use 0/1 (HAT ID), 2/3 (PiSugar I2C),
 # 12/13 (old PWM audio), 16 (amp enable), 18-21 (I2S).
 # --------------------------------------------------------------------------
+# Pins as the caps are actually wired in the case (found by pressing each cap
+# on the Pi, 2026-12-21). They differ from BMO_Wiring_Simple.xlsx's labels:
+# the function follows the cap, so e.g. "B1 Talk" (the red cap) is GPIO25.
 BUTTON_PINS = {
-    "B1": 17,  # red big      -> talk
-    "B2": 27,  # d-pad right  -> show emotion
-    "B3": 22,  # blue big     -> wellness tip
-    "B4": 23,  # d-pad left   -> face on/off
-    "B5": 24,  # d-pad up     -> volume +
-    "B6": 25,  # d-pad down   -> volume -
+    "B1": 25,  # red big      -> talk
+    "B2": 22,  # d-pad right  -> show emotion
+    "B3": 24,  # blue big     -> wellness tip
+    "B4": 27,  # d-pad left   -> face on/off
+    "B5": 17,  # d-pad up     -> volume +
+    "B6": 23,  # d-pad down   -> volume -
     "B7": 26,  # green big    -> mute
 }
 PET_PIN = 4                 # TTP223, push-pull, HIGH while touched

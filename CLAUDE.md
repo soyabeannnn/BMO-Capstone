@@ -20,7 +20,7 @@ Target users: university students and desk workers. Tone: kind, playful, short, 
 | INMP441 I2S mic | I2S: SCK→GPIO18, WS→GPIO19, SD→GPIO20 | **Working.** Records on **LEFT channel only** (L/R tied to GND). Loud — apply gain < 1 in code. |
 | DIYMORE I2S amp + 1 speaker | I2S: BCLK→GPIO18, LRCLK→GPIO19 (shared with mic), DIN→GPIO21 | **Working.** Plays **RIGHT channel only**. |
 | ALSA card | `dtoverlay=googlevoicehat-soundcard` | Card name `sndrpigooglevoi`. Always address it by name: `plughw:CARD=sndrpigooglevoi,DEV=0` (card number changes). Known-good capture format: **2 ch, 48 kHz, S32_LE**. |
-| 7 button modules B1–B7 | GPIO17, 27, 22, 23, 24, 25, 26 | **3-pin modules (VCC/OUT/GND) on 3.3 V**, not bare switches. `gpiozero.Button(pin, pull_up=None, active_state=True)`. Active level **not yet confirmed with a meter** → make it a config value. |
+| 7 button modules B1–B7 | GPIO25, 22, 24, 27, 17, 23, 26 (B1→B7) | **3-pin modules (VCC/OUT/GND) on 3.3 V**, not bare switches. `gpiozero.Button(pin, pull_up=None, active_state=True)`. Active level **not yet confirmed with a meter** → make it a config value. |
 | TTP223 capacitive "petting" sensor | GPIO4 | Push-pull, HIGH while touched. `Button(4, pull_up=None, active_state=True)`. Mounted behind the case wall. |
 | PiSugar 3 Plus + 5000 mAh cell | Pogo pins, I2C (GPIO2/3) | **On HOLD** (not fitted yet). Max output 5 V/3 A. Battery % is optional; code must run fine without it. |
 
@@ -34,15 +34,16 @@ dtoverlay=vc4-kms-dsi-7inch          # Waveshare 4.3" DSI on DSI1 — to verify
 ```
 Do NOT add `audremap` or `i2s-mmap` (old plan, obsolete).
 
-### Physical button layout → function (GPIOs unchanged)
+### Physical button layout → function
+Pins below are how the caps are **actually wired** (found by pressing each cap on the Pi, 2026-12-21; `config.BUTTON_PINS`). They differ from the labels in `BMO_Wiring_Simple.xlsx` — the function follows the cap.
 | Button | GPIO | Physical cap on BMO | Function |
 |---|---|---|---|
-| B1 | 17 | Red (big) | Talk (same as wake word) |
-| B2 | 27 | D-pad right | Show / say current emotion |
-| B3 | 22 | Blue (big) | Wellness tip (jumps to suggestion menu) |
-| B4 | 23 | D-pad left | Toggle face animation on/off |
-| B5 | 24 | D-pad up | Volume + |
-| B6 | 25 | D-pad down | Volume − |
+| B1 | 25 | Red (big) | Talk (same as wake word) |
+| B2 | 22 | D-pad right | Show / say current emotion |
+| B3 | 24 | Blue (big) | Wellness tip (jumps to suggestion menu) |
+| B4 | 27 | D-pad left | Toggle face animation on/off |
+| B5 | 17 | D-pad up | Volume + |
+| B6 | 23 | D-pad down | Volume − |
 | B7 | 26 | Green (big) | Mute mic + speaker (also stops wake-word listening) |
 | Pet | 4 | Touch pad inside case | Petting reaction (not in HTA — keep it light: happy face + giggle/short line, rate-limited) |
 
