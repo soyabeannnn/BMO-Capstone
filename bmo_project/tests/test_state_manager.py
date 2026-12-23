@@ -47,11 +47,27 @@ def test_sad_then_angry_counts_as_continuous(state, clock):
     assert state.should_check_in()
 
 
-def test_happy_resets_negative_timer(state, clock):
+def test_happy_for_a_few_seconds_resets_negative_timer(state, clock):
     feed(state, clock, "sad", T - 5)
-    feed(state, clock, "happy", 1)
+    feed(state, clock, "happy", config.NEGATIVE_GRACE_S + 1)
     feed(state, clock, "sad", T - 5)
     assert not state.should_check_in()
+
+
+def test_split_second_blip_keeps_the_timer_running(state, clock):
+    """angry -> happy for a moment -> angry: one continuous stretch."""
+    feed(state, clock, "angry", T / 2)
+    feed(state, clock, "happy", 0.6)
+    feed(state, clock, "angry", T / 2 + 1)
+    assert state.should_check_in()
+
+
+def test_no_checkin_fires_in_the_middle_of_a_blip(state, clock):
+    feed(state, clock, "angry", T + 1)
+    feed(state, clock, "happy", 0.4)
+    assert not state.should_check_in()
+    feed(state, clock, "angry", 0.4)
+    assert state.should_check_in()
 
 
 def test_checkin_not_while_busy_or_muted(state, clock):

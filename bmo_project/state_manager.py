@@ -111,6 +111,7 @@ class Snapshot:
 class _State(Snapshot):
     last_face_seen: float = 0.0
     negative_since: Optional[float] = None
+    negative_last_seen: float = -1e9   # last moment the user looked sad/angry
     negative_label: Optional[str] = None
     checkin_blocked_until: float = 0.0
     last_pet: float = -1e9
@@ -245,7 +246,11 @@ class StateManager:
                 if s.negative_since is None:
                     s.negative_since = now
                 s.negative_label = s.emotion
-            else:
+                s.negative_last_seen = now
+            elif (s.negative_since is not None
+                  and now - s.negative_last_seen > config.NEGATIVE_GRACE_S):
+                # only a real change of mood ends the stretch: a short misread
+                # (angry -> happy for a moment -> angry) keeps the timer going
                 s.negative_since = None
                 s.negative_label = None
 
@@ -266,6 +271,7 @@ class StateManager:
             return (
                 s.negative_since is not None
                 and now - s.negative_since > config.CHECKIN_AFTER_S
+                and s.emotion in config.NEGATIVE_EMOTIONS  # not mid-blip
                 and now >= s.checkin_blocked_until
                 and s.mode == "idle"
                 and not s.muted

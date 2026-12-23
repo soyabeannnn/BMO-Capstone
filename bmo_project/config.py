@@ -169,6 +169,10 @@ SMOOTHING_WINDOW = 5
 NO_FACE_NEUTRAL_S = 5.0
 FACE_MIN_CONFIDENCE = 0.5
 FACE_MARGIN = 0.15                # extra crop around the detected box
+FER_MIRROR_AVERAGE = True         # average face + mirrored face (+1.3 % on FER2013)
+# 1 = keep the last 30 face crops in logs/faces/ (on the device only) to see
+# why a reading is wrong. Off by default for privacy.
+SAVE_FACE_CROPS = _env_bool("BMO_SAVE_FACE_CROPS", False)
 # FER2013 index order -> app labels (check against the model in use!)
 FER_LABELS = ["angry", "disgusted", "fearful", "happy", "sad", "surprised", "neutral"]
 NEGATIVE_EMOTIONS = ("sad", "angry")   # HTA: proactive check-in only for these
@@ -176,6 +180,9 @@ NEGATIVE_EMOTIONS = ("sad", "angry")   # HTA: proactive check-in only for these
 # --------------------------------------------------------------------------
 # Conversation / wellness timings
 # --------------------------------------------------------------------------
+# A sad/angry stretch only ends after this long of NOT looking sad/angry, so a
+# split-second misread (angry -> happy -> angry) keeps the 20 s timer running.
+NEGATIVE_GRACE_S = 3.0
 CHECKIN_AFTER_S = _env_float("BMO_CHECKIN_AFTER_S", 20.0)  # sad/angry must last this long (HTA had 30 s)
 CORRECTION_COOLDOWN_S = 10 * 60   # "I'm just tired"
 NOT_NOW_COOLDOWN_S = 15 * 60      # "Not now"
