@@ -22,7 +22,7 @@ import logging
 import math
 import random
 import time
-from typing import Callable, Dict, Optional, Tuple
+from typing import Dict, Optional, Tuple
 
 import config
 from games import BUTTON_MOVES, DRAW, FLYING, LOSE, WIN, RunnerGame
@@ -52,7 +52,7 @@ MIRROR_FACE = {
 
 
 # --------------------------------------------------------------------------
-# Close button logic (pure, unit-tested)
+# Talking mouth (pure, unit-tested)
 # --------------------------------------------------------------------------
 
 class MouthFlap:
@@ -78,34 +78,6 @@ class MouthFlap:
         elif level > self.OPEN_AT and held >= self.MIN_CLOSED_S:
             self.open, self.changed = True, now
         return self.open
-
-class CloseButton:
-    """Tap X -> 'Tap X again to close BMO' -> second tap within 3 s closes."""
-
-    def __init__(self, confirm_s: float = config.CLOSE_CONFIRM_S,
-                 clock: Callable[[], float] = time.monotonic):
-        self.confirm_s = confirm_s
-        self.clock = clock
-        self.armed_at: Optional[float] = None
-        s = config.CLOSE_BUTTON_SIZE
-        self.rect = (W - s, 0, s, s)
-
-    def hit(self, pos: Tuple[float, float]) -> bool:
-        x, y, w, h = self.rect
-        return x <= pos[0] < x + w and y <= pos[1] < y + h
-
-    def armed(self) -> bool:
-        if self.armed_at is not None and self.clock() - self.armed_at > self.confirm_s:
-            self.armed_at = None  # timed out -> X resets
-        return self.armed_at is not None
-
-    def tap(self) -> bool:
-        """Returns True when BMO should close."""
-        if self.armed():
-            return True
-        self.armed_at = self.clock()
-        return False
-
 
 # --------------------------------------------------------------------------
 # Procedural faces
@@ -267,7 +239,6 @@ class Display:
         self.font_big = pg.font.Font(None, 72)
         self.font = pg.font.Font(None, 36)
         self.font_small = pg.font.Font(None, 26)
-        self.close_btn = CloseButton()
         self.clock = pg.time.Clock()
         self._next_blink = time.monotonic() + random.uniform(config.BLINK_MIN_S, config.BLINK_MAX_S)
         self._blink_until = 0.0
@@ -380,8 +351,6 @@ class Display:
         return (x - ox) / scale, (y - oy) / scale
 
     def _tap(self, pos) -> bool:
-        if self.close_btn.hit(pos):
-            return self.close_btn.tap()
         s = self.state.snapshot()
         if s.mode == "game":
             name = game_tap_input(s, pos)
@@ -564,7 +533,7 @@ class Display:
             self._draw_obstacle(ob, now)
         self._draw_mini_bmo(g, now)
 
-        # HUD (kept clear of the X button in the top-right)
+        # HUD
         txt = self.font_big.render(f"{g.score:05d}", True, config.INK)
         c.blit(txt, txt.get_rect(center=(W // 2, 40)))
         best = self.font_small.render(f"Level {g.level}      Best {max(s.runner_best, 0)}",
@@ -829,16 +798,8 @@ class Display:
 
     def _draw_overlays(self, s: Snapshot, now: float) -> None:
         pg, c = self.pg, self.canvas
-        # X close button (56 px, top-right)
-        x, y, w, h = self.close_btn.rect
-        armed = self.close_btn.armed()
-        pg.draw.rect(c, (220, 80, 80) if armed else (150, 200, 180), (x + 6, y + 6, w - 12, h - 12),
-                     border_radius=10)
-        pg.draw.line(c, config.INK, (x + 18, y + 18), (x + w - 18, y + h - 18), 5)
-        pg.draw.line(c, config.INK, (x + w - 18, y + 18), (x + 18, y + h - 18), 5)
-        if armed:
-            self._banner("Tap X again to close BMO", y=90)
-
+        # No on-screen X (removed 2026-12-23 at the user's request): BMO is
+        # closed with red + green held 3 s (hw/buttons.py) or Esc.
         # status badges top-left
         badges = []
         if not s.online:

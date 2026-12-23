@@ -74,7 +74,7 @@ The project decided to **fix the channel mismatch in software**, not rewiring.
    - user may pick any; after the activity BMO asks how they feel; still upset → offer one more option.
    - **Self-harm mention at any point → stop activities and give helplines** (overrides everything): Talian HEAL **15555** (8am–midnight), Befrienders KL **03-7627 2929** (24 h).
 6. **Buttons** — B5/B6 volume, B7 mute, B4 face toggle, B3 wellness tip (goes straight to step 5's activity menu).
-7. **Close BMO** — tap the on-screen **X** (56 px, top-right) → "Tap X again to close BMO" → second tap within **3 s** closes; otherwise X resets. **Esc** also closes. On close: set shared `stop_event`, stop/close Picamera2, stop audio, join all threads, `pygame.quit()`.
+7. **Close BMO** — hold **red (B1) + green (B7) together for 3 s** (on-screen countdown; letting go cancels). **Esc** also closes. The on-screen X button was **removed on 2026-12-23** at the user's request — don't add it back. On close: set shared `stop_event`, stop/close Picamera2, stop audio, join all threads, `pygame.quit()`.
 8. **Play a game** (added 2026-12-01, approved by supervisor; to be added to the HTA/report). **BMO Jump** is an offline endless runner: jump over characters on the ground, duck (D-pad down / tap the grass) under floating ones. All obstacle kinds appear from level 1; each level (up to 10) only adds speed and more obstacles, and the best score is saved. **Rock, paper, scissors** is best of 3, picked with the D-pad, touch or voice. Start one by voice ("let's play a game"), with the on-screen game-pad icon, or from the wellness menu (offered **third, to sad users only**). During a game all buttons are game controls and **green B7 quits**. Code: `games.py` (rules), `display.py` (drawing + runner physics on the main thread), `voice_response.py` (flow, sounds). Each session is logged to `logs/games.csv` with emotion before/after.
 
 ## 5. Architecture
@@ -113,7 +113,7 @@ bmo_project/
 ├── wake_word.py           # on-device "Hey B-MO"; no audio leaves the Pi before wake word / B1
 ├── voice_response.py      # endpointing, STT, Claude prompt, TTS, follow-up window, self-harm check
 ├── wellness.py            # activity menu per emotion, scripts for breathing/break/encouragement, helpline text
-├── display.py             # pygame full-screen face renderer, animations, X close button, overlays
+├── display.py             # pygame full-screen face renderer, animations, overlays (no X button: close = red+green 3 s or Esc)
 ├── metrics.py             # latency/FPS/temp/RAM CSV logging
 ├── models/emotion_model.tflite
 ├── models/hey_bmo.(onnx|tflite|ppn)
@@ -170,7 +170,7 @@ Style: flat mint background **RGB (178, 226, 204)** with thick black strokes; mo
 
 These mappings are suggestions — confirm with Jia Yi. **Missing:** sad, angry, fearful, disgusted, surprised (dedicated), breathing animation. Draw them procedurally in pygame in the same style (or leave clean hooks for new PNGs). Load all images once at start with `.convert()`; never decode per frame.
 
-Display details: full-screen 800×480, 30 FPS, hide cursor, X button 56 px top-right (handle mouse *and* `FINGERDOWN` events — touch arrives over DSI). B4 "face off" = static/blank face but keep the X and overlays usable. Bookworm on Pi 5 runs Wayland (labwc); test that `pygame.FULLSCREEN` behaves, fall back to a borderless 800×480 window.
+Display details: full-screen 800×480, 30 FPS, hide cursor, no on-screen X (removed 2026-12-23); touch (mouse *and* `FINGERDOWN` events — touch arrives over DSI) is used for the game icon and game controls. B4 "face off" = static/blank face but keep overlays usable. Bookworm on Pi 5 runs Wayland (labwc); test that `pygame.FULLSCREEN` behaves, fall back to a borderless 800×480 window.
 
 ## 9. Evaluation metrics to instrument (the report needs these numbers)
 
@@ -204,7 +204,7 @@ Write all metrics to `logs/*.csv` with timestamps.
   ```
 - Single instance: `fcntl` lock file in `$XDG_RUNTIME_DIR` (HTA says "pgrep check" — a lock is the robust version).
 - Logging via `logging` to `logs/bmo.log` + console. Every thread catches exceptions, logs, and degrades (e.g. camera fails → emotion stays neutral + `error` badge; network down → offline line), never crashes the app.
-- Write pytest tests for: smoothing, no-face→neutral, 20 s sad/angry trigger, 10/15 min cooldowns, 8 s follow-up, X double-tap timing, int32-left→int16-16k conversion, mono→stereo duplication, self-harm detector.
+- Write pytest tests for: smoothing, no-face→neutral, 20 s sad/angry trigger, 10/15 min cooldowns, 8 s follow-up, exit-combo hold timing, int32-left→int16-16k conversion, mono→stereo duplication, self-harm detector.
 - Keep modules small and readable — this is assessed coursework; docstrings explaining *why* help the report.
 
 ## 11. Current status (as of 2026-11-19)
