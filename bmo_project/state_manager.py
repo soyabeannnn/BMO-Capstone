@@ -81,6 +81,7 @@ class Snapshot:
     caption: str = ""
     caption_until: float = 0.0
     overlay_text: str = ""
+    exit_hold_left: float = 0.0    # >0 while red+green are held (seconds to close)
     volume_shown_until: float = 0.0
     pet_until: float = 0.0
     followup_until: float = 0.0

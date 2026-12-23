@@ -46,6 +46,7 @@ Pins below are how the caps are **actually wired** (found by pressing each cap o
 | B6 | 23 | D-pad down | Volume − |
 | B7 | 26 | Green (big) | Mute mic + speaker (also stops wake-word listening) |
 | Pet | 4 | Touch pad inside case | Petting reaction (not in HTA — keep it light: happy face + giggle/short line, rate-limited) |
+| B1 + B7 held 3 s | 25 + 26 | Red + green together | **Close BMO** without the touch screen (on-screen countdown; added 2026-12-23, `config.EXIT_COMBO`) |
 
 Debounce all inputs (~50 ms, gpiozero `bounce_time`). Volume buttons auto-repeat if held is a nice-to-have.
 

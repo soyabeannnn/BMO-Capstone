@@ -10,11 +10,16 @@ gpiozero callback thread.
 
 Laptop: the display loop maps keys 1-7, P, the arrows and space to the same
 events (KEY_EVENTS).
+
+Exit combo: holding red (B1) + green (B7) together for 3 s closes BMO, so it
+can be shut down without the touch screen (ExitCombo, polled 20x a second).
 """
 from __future__ import annotations
 
 import logging
-from typing import Dict, List
+import threading
+import time
+from typing import Callable, Dict, List, Optional
 
 import config
 from state_manager import EventType, StateManager
@@ -53,12 +58,37 @@ KEY_EVENTS: Dict[str, EventType] = {
 _REPEATING = {EventType.VOLUME_UP, EventType.VOLUME_DOWN}
 
 
+class ExitCombo:
+    """Hold-both-buttons-to-close logic, kept free of GPIO so it can be tested.
+
+    ``update(both_held, now)`` returns the seconds left (None when not held)
+    and True in ``fired`` once the hold has lasted ``hold_s``."""
+
+    def __init__(self, hold_s: float = config.EXIT_COMBO_HOLD_S):
+        self.hold_s = hold_s
+        self.since: Optional[float] = None
+        self.fired = False
+
+    def update(self, both_held: bool, now: float) -> Optional[float]:
+        if not both_held:
+            self.since, self.fired = None, False
+            return None
+        if self.since is None:
+            self.since = now
+        left = self.hold_s - (now - self.since)
+        if left <= 0 and not self.fired:
+            self.fired = True
+        return max(0.0, left)
+
+
 class GpioButtons:
     """Owns the gpiozero objects; keep a reference or they are garbage-collected."""
 
     def __init__(self, state: StateManager):
         self.state = state
         self._devices: List = []
+        self._by_name: Dict[str, object] = {}
+        self._stop = threading.Event()
 
     def start(self) -> None:
         from gpiozero import Button  # lazy: laptop never imports gpiozero
@@ -74,6 +104,7 @@ class GpioButtons:
             if etype in _REPEATING:
                 btn.when_held = self._poster(etype, name + "-hold", pin, quiet=True)
             self._devices.append(btn)
+            self._by_name[name] = btn
 
         # TTP223 is push-pull and HIGH while touched.
         pet = Button(config.PET_PIN, pull_up=None, active_state=True,
@@ -81,6 +112,27 @@ class GpioButtons:
         pet.when_pressed = self._poster(EventType.PET, "pet", config.PET_PIN)
         self._devices.append(pet)
         log.info("GPIO buttons ready (active_high=%s)", config.BUTTON_ACTIVE_HIGH)
+        combo = [self._by_name[n] for n in config.EXIT_COMBO]
+        threading.Thread(target=self._watch_exit_combo, name="exit-combo", daemon=True,
+                         args=(lambda: all(b.is_pressed for b in combo),)).start()
+
+    def _watch_exit_combo(self, both_held: Callable[[], bool]) -> None:
+        """Poll the red + green buttons; a 3 s joint hold posts CLOSE."""
+        combo, shown = ExitCombo(), 0.0
+        while not self._stop.wait(0.05) and not self.state.stop_event.is_set():
+            try:
+                left = combo.update(both_held(), time.monotonic())
+            except Exception as exc:  # a closed pin during shutdown
+                log.debug("exit combo: %s", exc)
+                return
+            value = 0.0 if left is None else max(left, 0.01)
+            if value != shown:
+                self.state.set(exit_hold_left=value)
+                shown = value
+            if combo.fired:
+                log.info("exit combo held (red + green) -> closing BMO")
+                self.state.post_event(EventType.CLOSE, "combo")
+                return
 
     def _poster(self, etype: EventType, source: str, pin: int, quiet: bool = False):
         def _cb(*_):
@@ -90,6 +142,7 @@ class GpioButtons:
         return _cb
 
     def close(self) -> None:
+        self._stop.set()
         for d in self._devices:
             try:
                 d.close()

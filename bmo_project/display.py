@@ -879,6 +879,9 @@ class Display:
 
         if s.overlay_text:
             self._banner(s.overlay_text, y=H - 110)
+        if s.exit_hold_left > 0:  # red + green held: show the countdown
+            self._banner(f"Keep holding to close BMO...  {math.ceil(s.exit_hold_left)}",
+                         y=H // 2)
         if s.caption and now < s.caption_until and s.mode not in ("breathing", "game"):
             self._banner(s.caption, y=H - 34, small=True)
         if s.mode == "idle":

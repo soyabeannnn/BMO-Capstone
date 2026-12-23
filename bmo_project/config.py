@@ -113,6 +113,10 @@ PET_PIN = 4                 # TTP223, push-pull, HIGH while touched
 BUTTON_ACTIVE_HIGH = _env_bool("BMO_BUTTON_ACTIVE_HIGH", True)  # not yet confirmed with a meter
 BUTTON_BOUNCE_S = 0.05
 VOLUME_REPEAT_DELAY_S = 0.5   # hold B5/B6 this long to start auto-repeat
+# Hold red (B1) + green (B7) together this long to close BMO without the
+# touch screen. Long enough that it can't happen by accident.
+EXIT_COMBO = ("B1", "B7")
+EXIT_COMBO_HOLD_S = 3.0
 VOLUME_REPEAT_EVERY_S = 0.25
 
 # --------------------------------------------------------------------------
