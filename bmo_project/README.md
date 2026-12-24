@@ -6,11 +6,12 @@ The full spec is in [../CLAUDE.md](../CLAUDE.md).
 
 ## Quick start
 
-### Raspberry Pi (Bookworm, Python 3.11)
+### Raspberry Pi (tested on Raspberry Pi OS / Debian 13 Trixie, Python 3.13)
 ```bash
-sudo apt install python3-picamera2 python3-gpiozero python3-lgpio ffmpeg libportaudio2 sox
-cd ~/bmo_project
-python3 -m venv --system-site-packages .venv && . .venv/bin/activate
+sudo apt install python3-picamera2 python3-gpiozero python3-lgpio ffmpeg libportaudio2 sox \
+                 python3-opencv opencv-data python3-scipy
+cd ~/BMO-Capstone/bmo_project
+python3 -m venv --system-site-packages venv && . venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env            # add your API keys, keep BMO_HW=pi
 python tools/audio_check.py     # verify the mic gain + right-channel speaker fix
@@ -33,7 +34,8 @@ BMO_HW=laptop python bmo_main.py
 | `4` | B4 Face on/off | `P` | Pet |
 | Arrow keys | D-pad (B5 up, B6 down, B4 left, B2 right) | `Space` | Red button (B1) |
 | `G` | Open the game picker | `Esc` | Close |
-| X (top-right) | Tap twice within 3 s to close | | |
+
+On the Pi, **hold red + green together for 3 s** to close BMO (a countdown shows; letting go cancels). There is no on-screen X button.
 
 **Speech-to-text:** with no Google Cloud key, BMO uses the free Google recognizer from the `SpeechRecognition` package (no account needed; good for testing, but it is unofficial and rate-limited). Put a Google Cloud key in `GOOGLE_APPLICATION_CREDENTIALS` and it switches to Cloud Speech-to-Text automatically, or force one with `BMO_STT_ENGINE=free|cloud`.
 
@@ -43,7 +45,7 @@ BMO_HW=laptop python bmo_main.py
 ```bash
 python -m pytest -q
 ```
-The tests cover smoothing, no face → neutral, the 20 s trigger, the 10/15 min cooldowns, the 8 s follow-up, the X double-tap, the int32-left → int16-16k conversion, mono → stereo, endpointing, the self-harm detector, intent parsing, and the games (runner physics, a bot that proves every generated course is beatable, rock-paper-scissors rules, button routing during a game, best-score saving, and the full game flows with fake audio).
+The tests cover smoothing, no face → neutral, the 20 s trigger, the 10/15 min cooldowns, the 8 s follow-up, the red + green exit combo, the sad/angry timer ignoring split-second misreads, the int32-left → int16-16k conversion, mono → stereo, endpointing, the self-harm detector, intent parsing, and the games (runner physics, a bot that proves every generated course is beatable, rock-paper-scissors rules, button routing during a game, best-score saving, and the full game flows with fake audio).
 
 ## Architecture
 
@@ -103,7 +105,7 @@ Faces drawn procedurally in the same style: `sad`, `angry`, `fearful`, `disguste
   - Tap the game-controller icon (bottom-right of the idle face), or press `G` on a laptop.
   - Say "let's play a game", "play BMO Jump" or "rock paper scissors".
   - Pick "a little game" from the wellness menu. It is offered third to sad users; angry users are not offered it.
-- **Buttons during a game:** all buttons become game controls, and **green (B7) quits**. Volume, mute and the face toggle come back when the game ends. The X button always works. Check-ins and the wake word pause while a game is running.
+- **Buttons during a game:** all buttons become game controls, and **green (B7) quits**. Volume, mute and the face toggle come back when the game ends. Red + green held for 3 s still closes BMO. Check-ins and the wake word pause while a game is running.
 - **After a game:** red plays again; green, or no press for 10 s, stops.
 - **Physics:** BMO Jump's physics runs on the display thread at 30 FPS. The voice thread only plays the sound effects (`assets/sounds/jump|point|bump|win|lose.wav`, made by `tools/make_sounds.py`).
 - **Levels:** every obstacle kind, including the floating ones you duck under, appears from level 1, and the mix never changes. What gets harder is **speed and the number of obstacles**. Level 2 starts at 100 points, then each level is 50 points longer (250, 450, 700 … level 10 at 2700, about 2 minutes in). Each level adds 50 px/s of speed (300 → 750), and BMO speeds up smoothly. Obstacles also come closer together: from 1.7–3.3 s apart at level 1 to 0.9–1.0 s at level 10. Gaps never get shorter than that, and a test bot proves every course is beatable up to level 10.
@@ -132,13 +134,13 @@ Things that never call Claude: check-ins and other fixed lines (pre-recorded), b
 - **Google Cloud:** set a budget alert, because STT is billed separately.
 
 ## Still to do (needs hardware or data)
-1. **Emotion model.** Open `training/train_fer_colab.ipynb` in Google Colab (T4 GPU → Run all). It downloads FER2013 with `training/fetch_fer2013.py` and trains with `training/train_fer.py`. Copy the downloaded `emotion_model.tflite` and `emotion_model.json` into `models/`. If you change the training scripts, re-run `training/make_colab_notebook.py` so the notebook matches them. To get `data/fer2013.csv` on the laptop for evaluation, run `python training/fetch_fer2013.py`. Report accuracy with `training/eval_fer.py` (offline) and `tools/live_eval.py --participant P01` (live). Until the model exists, BMO tracks only whether a face is present.
+1. **Emotion model.** Open `training/train_fer_colab.ipynb` in Google Colab (T4 GPU → Run all). It downloads FER2013 with `training/fetch_fer2013.py` and trains with `training/train_fer.py`. Copy the downloaded `emotion_model.tflite` and `emotion_model.json` into `models/`. If you change the training scripts, re-run `training/make_colab_notebook.py` so the notebook matches them. To get `data/fer2013.csv` on the laptop for evaluation, run `python training/fetch_fer2013.py`. Report accuracy with `training/eval_fer.py` (offline) and `tools/live_eval.py --participant P01` (live). The current model scores **67.0 %** on the FER2013 test split (with mirror averaging), below the 80 % target; angry, sad and neutral are its weakest classes, so a better-trained model is the main way to improve it.
 2. **Wake word.** Train a "Hey B-MO" openWakeWord model and save it as `models/hey_bmo.onnx`. Until then, B1 is the only way to talk.
 3. **Hardware checks:**
-   - Camera and display are untested; check that fullscreen works on Wayland, or set `BMO_FULLSCREEN=0`.
-   - Measure the button active level and set `BMO_BUTTON_ACTIVE_HIGH` to match.
+   - Done on the Pi (2026-12-21/23): camera (Camera Module 3, `camera_auto_detect=1`), display and touch, all seven buttons (active high) and the petting sensor.
+   - The microphone picks up a normal voice only quietly (about 100–300 RMS at 40–80 cm), probably because its sound hole is covered by the case. An opening in the case in front of the mic would help most. `BMO_SAVE_HEARD_AUDIO=1` keeps recent recordings in `logs/heard/` for checking.
    - Test whether the shared I2S card can do full duplex.
-4. **Google STT credentials** go in `.env`. Without them, BMO says it's offline.
+4. **Google STT credentials:** put `google_credentials.json` next to `.env` and set `GOOGLE_APPLICATION_CREDENTIALS`. Without them, BMO uses the free recognizer (see above).
 
 ## Metrics (`logs/`)
 - `voice_latency.csv`: per turn, STT / Claude / TTS / end-to-end seconds. `e2e_s` includes the 1.5 s silence wait; `post_record_s` doesn't. `tts_s` is the wait until the first sentence is ready; the rest is made while it plays (changed 2026-12-20, so earlier rows timed the whole reply).
