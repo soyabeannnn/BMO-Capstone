@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="bmo_project/assets/bmo_icon.png" alt="BMO" width="160">
+  <img src="docs/images/bmo_final.jpg" alt="The finished BMO desk companion, smiling on its screen" width="320">
 </p>
 
 # BMO-Capstone
@@ -9,6 +9,16 @@
 It was built as a capstone project at Sunway University by Lee Jia Yi, supervised by Dr Mohd Firdaus Roslan. It is meant for university students and desk workers who spend long hours at a desk.
 
 ![What BMO senses, what it does on the Pi, and how it responds](docs/images/concept.png)
+
+## The final product
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/bmo_side.jpg" width="220"><br>The 3D-printed case</td>
+    <td align="center"><img src="docs/images/bmo_inside.jpg" width="220"><br>Inside: screen, camera, buttons</td>
+    <td align="center"><img src="docs/images/bmo_playing.jpg" width="220"><br>Playing BMO Jump</td>
+  </tr>
+</table>
 
 ## What BMO does
 
@@ -77,7 +87,7 @@ You can also tap the game icon on the screen to play, and say things like "let's
 | [`bmo_project/`](bmo_project/) | The BMO app: source code, tests, models, faces, sounds and setup scripts. **Start with [`bmo_project/README.md`](bmo_project/README.md)** for setup, architecture and details. |
 | `BMO Faces/` | The original face artwork. |
 | `flow diagram/` | Design diagrams. Start with the [system overview](flow%20diagram/BMO%20-%20System%20Overview.png). |
-| `docs/images/` | Pictures used in this README (from the final report). |
+| `docs/images/` | Photos of the finished BMO and figures from the final report, used in this README. |
 | [`CLAUDE.md`](CLAUDE.md) | The full technical specification: hardware, pins, audio rules, user flows and targets. |
 
 ## Quick start (Raspberry Pi)
