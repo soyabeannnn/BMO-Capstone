@@ -90,10 +90,36 @@ The original art was copied into `assets/faces/` and renamed as follows:
 | `camera` | camera face | B2 "let me look at you" |
 | `error` | x eye | Error |
 
+<table>
+  <tr>
+    <td align="center"><img src="assets/faces/loading_1.png" width="120"><br><code>loading_1</code></td>
+    <td align="center"><img src="assets/faces/idle.png" width="120"><br><code>idle</code></td>
+    <td align="center"><img src="assets/faces/happy.png" width="120"><br><code>happy</code></td>
+    <td align="center"><img src="assets/faces/talk_open.png" width="120"><br><code>talk_open</code></td>
+    <td align="center"><img src="assets/faces/listening.png" width="120"><br><code>listening</code></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="assets/faces/thinking.png" width="120"><br><code>thinking</code></td>
+    <td align="center"><img src="assets/faces/camera.png" width="120"><br><code>camera</code></td>
+    <td align="center"><img src="assets/faces/error.png" width="120"><br><code>error</code></td>
+    <td align="center"><img src="assets/faces/idle_blink.png" width="120"><br><code>idle_blink</code></td>
+    <td align="center"><img src="assets/faces/talk_open_blink.png" width="120"><br><code>talk_open_blink</code></td>
+  </tr>
+</table>
+
 Faces drawn procedurally in the same style: `sad`, `angry`, `fearful`, `disgusted`, `surprised` (B2 mirrors the user), `concerned` (BMO's reaction to sad/fearful), `calm` (its reaction to angry) and the breathing circle. To use real art instead, drop a PNG with the same name into `assets/faces/`.
 
 ## Games
 `games.py` holds the rules; `display.py` draws the games; `voice_response.py` runs them.
+
+<table>
+  <tr>
+    <td align="center"><img src="assets/game/game%20icon.png" width="80"><br>Game icon</td>
+    <td align="center"><img src="../docs/images/bmo_run.png" width="110"><br>BMO Jump: running</td>
+    <td align="center"><img src="../docs/images/bmo_jump.png" width="110"><br>BMO Jump: jumping</td>
+    <td align="center"><img src="assets/game/rock.png" width="70"> <img src="assets/game/paper.png" width="70"> <img src="assets/game/scissor.png" width="70"><br>Rock, paper, scissors</td>
+  </tr>
+</table>
 
 | | BMO Jump | Rock, paper, scissors |
 |---|---|---|

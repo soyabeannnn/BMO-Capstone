@@ -1,8 +1,14 @@
+<p align="center">
+  <img src="bmo_project/assets/bmo_icon.png" alt="BMO" width="160">
+</p>
+
 # BMO-Capstone
 
 **BMO is a desk companion robot shaped like BMO from *Adventure Time*.** It runs on a Raspberry Pi 5, watches your facial expression, talks with you by voice, and gently checks in when you seem sad or angry.
 
-It was built as a capstone project at Sunway University by Lee Jia Yi, supervised by Dr Faris Syahmi Samidi. It is meant for university students and desk workers who spend long hours at a desk.
+It was built as a capstone project at Sunway University by Lee Jia Yi, supervised by Dr Mohd Firdaus Roslan. It is meant for university students and desk workers who spend long hours at a desk.
+
+![What BMO senses, what it does on the Pi, and how it responds](docs/images/concept.png)
 
 ## What BMO does
 
@@ -16,6 +22,20 @@ It was built as a capstone project at Sunway University by Lee Jia Yi, supervise
   - **BMO Jump:** an offline endless runner where you jump and duck past characters.
   - **Rock, paper, scissors:** best of three, played with the buttons, touch or voice.
 - **Has a face and personality.** BMO's animated face on a 4.3" screen shows when it's listening, thinking and talking, and its mouth moves with its voice. It also reacts when you pet it.
+
+<table>
+  <tr>
+    <td align="center"><img src="bmo_project/assets/faces/idle.png" width="150"><br>Idle</td>
+    <td align="center"><img src="bmo_project/assets/faces/listening.png" width="150"><br>Listening</td>
+    <td align="center"><img src="bmo_project/assets/faces/thinking.png" width="150"><br>Thinking</td>
+    <td align="center"><img src="bmo_project/assets/faces/talk_open.png" width="150"><br>Talking</td>
+    <td align="center"><img src="bmo_project/assets/faces/happy.png" width="150"><br>Happy / petted</td>
+  </tr>
+</table>
+
+### On screen
+
+![BMO's screens: idle, concerned face, check-in, guided breathing, showing the emotion, BMO Jump, rock paper scissors, helplines, and the close countdown](docs/images/screens.png)
 
 ## How you control it
 
@@ -43,13 +63,21 @@ You can also tap the game icon on the screen to play, and say things like "let's
 | 7 button modules + TTP223 touch sensor | Controls and petting |
 | 3D-printed BMO case | The body |
 
+<details>
+<summary>Wiring diagram</summary>
+
+![How the mic, amplifier, buttons, touch sensor, camera and screen connect to the Pi](docs/images/wiring.png)
+
+</details>
+
 ## Repository layout
 
 | Folder | Contents |
 |---|---|
 | [`bmo_project/`](bmo_project/) | The BMO app: source code, tests, models, faces, sounds and setup scripts. **Start with [`bmo_project/README.md`](bmo_project/README.md)** for setup, architecture and details. |
 | `BMO Faces/` | The original face artwork. |
-| `flow diagram/` | Design diagrams. |
+| `flow diagram/` | Design diagrams. Start with the [system overview](flow%20diagram/BMO%20-%20System%20Overview.png). |
+| `docs/images/` | Pictures used in this README (from the final report). |
 | [`CLAUDE.md`](CLAUDE.md) | The full technical specification: hardware, pins, audio rules, user flows and targets. |
 
 ## Quick start (Raspberry Pi)
